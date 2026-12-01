@@ -1,0 +1,172 @@
+# OCI Compartment and Authentication
+variable "tenancy_ocid" {
+  type        = string
+  description = "OCID da Tenancy na OCI"
+}
+
+variable "user_ocid" {
+  type        = string
+  description = "OCID do Usuário na OCI (ex.: svc_terraform)"
+}
+
+variable "fingerprint" {
+  type        = string
+  description = "Fingerprint da Chave de API RSA da OCI"
+}
+
+variable "private_key_path" {
+  type        = string
+  description = "Caminho para a chave privada da API da OCI"
+}
+
+variable "compartment_ocid" {
+  type        = string
+  description = "OCID do Compartimento na OCI"
+}
+
+variable "region" {
+  type        = string
+  description = "Região da OCI"
+  default     = "us-ashburn-1"
+}
+
+variable "ssh_public_key_path" {
+  type        = string
+  description = "Caminho para a chave pública OpenSSH de acesso às instâncias Linux"
+  default     = "~/.ssh/id_rsa.pub"
+}
+
+variable "bastion_allowed_cidr" {
+  type        = string
+  description = "CIDR autorizado a fazer SSH no Bastion. Use o seu IP público com /32 (ex.: 200.100.50.25/32) para não expor a porta 22 à internet inteira."
+  default     = "0.0.0.0/0"
+}
+
+# Sistema operacional: Oracle Linux (o bootstrap do Kubernetes usa dnf)
+variable "os_version" {
+  type        = string
+  description = "Versão do Oracle Linux"
+  default     = "9"
+}
+
+# Kubernetes instalado automaticamente via cloud-init (kubeadm + containerd + Flannel)
+variable "install_kubernetes" {
+  type        = bool
+  description = "Instala e inicializa o Kubernetes nos nós na criação das VMs. Com false, as VMs sobem limpas."
+  default     = true
+}
+
+variable "kubernetes_version" {
+  type        = string
+  description = "Versão MENOR do Kubernetes (repositório pkgs.k8s.io), ex.: 1.37"
+  default     = "1.37"
+
+  validation {
+    condition     = can(regex("^1\\.[0-9]+$", var.kubernetes_version))
+    error_message = "Use o formato 1.NN (ex.: 1.37)."
+  }
+}
+
+variable "pod_network_cidr" {
+  type        = string
+  description = "Rede dos pods. Mantenha 10.244.0.0/16: é a rede padrão do manifesto do Flannel."
+  default     = "10.244.0.0/16"
+}
+
+# Bastion Host (AMD Micro Always Free)
+variable "bastion_shape" {
+  type        = string
+  description = "Shape para o Bastion Host (AMD x86_64 Always Free)"
+  default     = "VM.Standard.E2.1.Micro"
+}
+
+# ------------------------------------------------------------------------------
+# Cluster Kubernetes (ARM Ampere A1)
+# Limite ATUAL do Always Free para Ampere A1: 2 OCPUs e 12 GB no total, em até 2 instâncias
+# (1.500 OCPU-horas e 9.000 GB-horas por mês). Os padrões abaixo cabem nesse limite:
+#   srv-k8s-01 (control plane) 1 OCPU / 6 GB + srv-k8s-02 (worker) 1 OCPU / 6 GB
+# Fonte: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
+# ------------------------------------------------------------------------------
+variable "instance_shape" {
+  type        = string
+  description = "Shape para os Nós do Cluster K8s (ARM Ampere A1 Flex)"
+  default     = "VM.Standard.A1.Flex"
+}
+
+variable "master_ocpus" {
+  type        = number
+  description = "OCPUs para o Nó Master (Control Plane)"
+  default     = 1
+}
+
+variable "master_memory_in_gbs" {
+  type        = number
+  description = "Memória RAM em GB para o Nó Master"
+  default     = 6
+}
+
+variable "worker_count" {
+  type        = number
+  description = "Quantidade de Nós Workers"
+  default     = 1
+
+  validation {
+    condition     = var.worker_count >= 0 && var.worker_count <= 8
+    error_message = "worker_count deve estar entre 0 e 8 (os IPs privados vão de 10.0.2.12 a 10.0.2.19)."
+  }
+}
+
+variable "worker_ocpus" {
+  type        = number
+  description = "OCPUs para cada Nó Worker"
+  default     = 1
+}
+
+variable "worker_memory_in_gbs" {
+  type        = number
+  description = "Memória RAM em GB para cada Nó Worker"
+  default     = 6
+}
+
+variable "boot_volume_size_in_gbs" {
+  type        = string
+  description = "Tamanho do volume de boot em GB (Always Free: 200 GB no total somando todos os boot volumes)"
+  default     = "50"
+}
+
+variable "enforce_always_free" {
+  type        = bool
+  description = "Quando true, o plan FALHA se a soma dos nós ARM passar do Always Free (2 OCPUs, 12 GB, 2 instâncias). Defina false apenas em conta Pay As You Go, ciente de que o excedente é cobrado."
+  default     = true
+}
+
+# OCI Resource Scheduler Configuration
+variable "enable_resource_scheduler" {
+  type        = bool
+  description = "Habilita os agendamentos automáticos de Inicialização / Parada via OCI Resource Scheduler."
+  default     = true
+}
+
+variable "create_scheduler_policy" {
+  type        = bool
+  description = "Cria via Terraform a política que autoriza os agendamentos a ligar/desligar as VMs. Exige que o grupo do Terraform tenha 'manage policies' (privilégio alto). Com false (padrão), crie a política manualmente usando o output scheduler_policy_statements."
+  default     = false
+}
+
+variable "scheduler_time_zone" {
+  type        = string
+  description = "Fuso horário para o OCI Resource Scheduler (Padrão: America/Sao_Paulo)"
+  default     = "America/Sao_Paulo"
+}
+
+variable "scheduler_start_cron" {
+  type        = string
+  description = "Expressão CRON para ligar as instâncias diariamente (Padrão: 08:30 BRT)"
+  default     = "30 8 * * *"
+}
+
+variable "scheduler_stop_cron" {
+  type        = string
+  description = "Expressão CRON para desligar as instâncias diariamente (Padrão: 18:30 BRT)"
+  default     = "30 18 * * *"
+}

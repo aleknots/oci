@@ -1,0 +1,35 @@
+# Copie para terraform.tfvars (ignorado pelo Git) e preencha com os seus valores.
+# Na pipeline do GitHub Actions estes valores vêm dos secrets; este arquivo é só para rodar local.
+
+# Autenticação (usuário de serviço svc_terraform do domínio Default, com API key)
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaaxxxxxx"
+user_ocid        = "ocid1.user.oc1..aaaaaaaaxxxxxx"
+fingerprint      = "xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx"
+private_key_path = "~/.oci/oci_api_key.pem"
+compartment_ocid = "ocid1.compartment.oc1..aaaaaaaaxxxxxx" # pode ser o OCID da tenancy (root)
+region           = "us-ashburn-1"
+
+# Chave PÚBLICA OpenSSH (ssh-ed25519 ou ssh-rsa) usada para entrar nas VMs
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Restrinja o SSH do Bastion ao seu IP público (descubra com: curl ifconfig.me)
+bastion_allowed_cidr = "0.0.0.0/0"
+
+# Cluster dentro do Always Free (Ampere A1: 2 OCPUs / 12 GB / 2 VMs no total)
+master_ocpus         = 1
+master_memory_in_gbs = 6
+worker_count         = 1
+worker_ocpus         = 1
+worker_memory_in_gbs = 6
+enforce_always_free  = true
+
+# Kubernetes instalado automaticamente pelo cloud-init
+install_kubernetes = true
+kubernetes_version = "1.37"
+
+# Resource Scheduler: liga 08:30 e desliga 18:30 (horário de Brasília)
+enable_resource_scheduler = true
+create_scheduler_policy   = false
+scheduler_time_zone       = "America/Sao_Paulo"
+scheduler_start_cron      = "30 8 * * *"
+scheduler_stop_cron       = "30 18 * * *"

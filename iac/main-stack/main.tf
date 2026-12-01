@@ -1,0 +1,225 @@
+# ------------------------------------------------------------------------------
+# AVAILABILITY DOMAINS (ADs)
+# ADs pertencem à tenancy: a consulta usa o OCID da tenancy.
+# Cada região tem 1 ou 3 ADs, e nem todo shape existe em todos eles
+# (ex.: em us-ashburn-1 o E2.1.Micro costuma estar só no AD-3).
+# Por isso o AD de cada VM é escolhido automaticamente pelo shape disponível.
+# ------------------------------------------------------------------------------
+data "oci_identity_availability_domains" "ad" {
+  compartment_id = var.tenancy_ocid
+}
+
+locals {
+  ad_names = [for ad in data.oci_identity_availability_domains.ad.availability_domains : ad.name]
+}
+
+data "oci_core_shapes" "bastion" {
+  for_each            = toset(local.ad_names)
+  compartment_id      = var.compartment_ocid
+  availability_domain = each.key
+
+  filter {
+    name   = "name"
+    values = [var.bastion_shape]
+  }
+}
+
+data "oci_core_shapes" "k8s" {
+  for_each            = toset(local.ad_names)
+  compartment_id      = var.compartment_ocid
+  availability_domain = each.key
+
+  filter {
+    name   = "name"
+    values = [var.instance_shape]
+  }
+}
+
+locals {
+  bastion_ads = [for ad in local.ad_names : ad if length(data.oci_core_shapes.bastion[ad].shapes) > 0]
+  k8s_ads     = [for ad in local.ad_names : ad if length(data.oci_core_shapes.k8s[ad].shapes) > 0]
+
+  bastion_ad = length(local.bastion_ads) > 0 ? local.bastion_ads[0] : local.ad_names[0]
+  k8s_ad     = length(local.k8s_ads) > 0 ? local.k8s_ads[0] : local.ad_names[0]
+
+  # Soma dos recursos ARM (Ampere A1) pedidos, para conferir o limite Always Free
+  a1_instance_count = 1 + var.worker_count
+  a1_total_ocpus    = var.master_ocpus + var.worker_count * var.worker_ocpus
+  a1_total_memory   = var.master_memory_in_gbs + var.worker_count * var.worker_memory_in_gbs
+  total_boot_gbs    = (2 + var.worker_count) * tonumber(var.boot_volume_size_in_gbs)
+
+  ssh_public_key = trimspace(file(var.ssh_public_key_path))
+  master_ip      = "10.0.2.11"
+
+  # Token do kubeadm (formato exigido: 6 + 16 caracteres [a-z0-9]).
+  # Derivado da chave da API (secreta) + OCID da VCN: estável entre execuções e sem provider extra.
+  kubeadm_token_hash = sha256("${filesha256(pathexpand(var.private_key_path))}-${oci_core_vcn.k8s_vcn.id}-kubeadm")
+  kubeadm_token      = "${substr(local.kubeadm_token_hash, 0, 6)}.${substr(local.kubeadm_token_hash, 6, 16)}"
+}
+
+# ------------------------------------------------------------------------------
+# IMAGEM OFICIAL MAIS RECENTE DO ORACLE LINUX (compatível com cada shape)
+# ------------------------------------------------------------------------------
+data "oci_core_images" "srv_bst_image" {
+  compartment_id           = var.compartment_ocid
+  operating_system         = "Oracle Linux"
+  operating_system_version = var.os_version
+  shape                    = var.bastion_shape
+  sort_by                  = "TIMECREATED"
+  sort_order               = "DESC"
+}
+
+data "oci_core_images" "srv_k8s_image" {
+  compartment_id           = var.compartment_ocid
+  operating_system         = "Oracle Linux"
+  operating_system_version = var.os_version
+  shape                    = var.instance_shape
+  sort_by                  = "TIMECREATED"
+  sort_order               = "DESC"
+}
+
+# ------------------------------------------------------------------------------
+# 1. BASTION HOST (srv-bst-01: AMD x86_64 VM.Standard.E2.1.Micro, sub-rede pública)
+# ------------------------------------------------------------------------------
+resource "oci_core_instance" "srv_bst_01" {
+  availability_domain = local.bastion_ad
+  compartment_id      = var.compartment_ocid
+  display_name        = "srv-bst-01"
+  shape               = var.bastion_shape
+
+  create_vnic_details {
+    subnet_id        = oci_core_subnet.bastion_subnet.id
+    assign_public_ip = true
+    display_name     = "vnic-srv-bst-01"
+    hostname_label   = "srv-bst-01"
+    private_ip       = "10.0.1.5"
+  }
+
+  source_details {
+    source_type             = "image"
+    source_id               = data.oci_core_images.srv_bst_image.images[0].id
+    boot_volume_size_in_gbs = var.boot_volume_size_in_gbs # mínimo aceito pela OCI: 47 GB
+  }
+
+  metadata = {
+    ssh_authorized_keys = local.ssh_public_key
+  }
+
+  lifecycle {
+    # A Oracle publica imagens novas todo mês: sem isto, cada plan recriaria as VMs.
+    ignore_changes = [source_details[0].source_id, metadata]
+
+    precondition {
+      condition     = length(data.oci_core_images.srv_bst_image.images) > 0
+      error_message = "Nenhuma imagem Oracle Linux ${var.os_version} encontrada para o shape ${var.bastion_shape} nesta região."
+    }
+  }
+}
+
+# ------------------------------------------------------------------------------
+# 2. CONTROL PLANE (srv-k8s-01: ARM64, padrão 1 OCPU / 6 GB, sub-rede privada)
+# ------------------------------------------------------------------------------
+resource "oci_core_instance" "srv_k8s_01" {
+  availability_domain = local.k8s_ad
+  compartment_id      = var.compartment_ocid
+  display_name        = "srv-k8s-01"
+  shape               = var.instance_shape
+
+  shape_config {
+    ocpus         = var.master_ocpus
+    memory_in_gbs = var.master_memory_in_gbs
+  }
+
+  create_vnic_details {
+    subnet_id        = oci_core_subnet.k8s_private_subnet.id
+    assign_public_ip = false # 100% privado
+    display_name     = "vnic-srv-k8s-01"
+    hostname_label   = "srv-k8s-01"
+    private_ip       = local.master_ip
+  }
+
+  source_details {
+    source_type             = "image"
+    source_id               = data.oci_core_images.srv_k8s_image.images[0].id
+    boot_volume_size_in_gbs = var.boot_volume_size_in_gbs
+  }
+
+  metadata = merge(
+    { ssh_authorized_keys = local.ssh_public_key },
+    var.install_kubernetes ? {
+      user_data = base64encode(templatefile("${path.module}/templates/k8s-node.sh.tftpl", {
+        role               = "master"
+        kubernetes_version = var.kubernetes_version
+        master_ip          = local.master_ip
+        kubeadm_token      = local.kubeadm_token
+        pod_network_cidr   = var.pod_network_cidr
+      }))
+    } : {}
+  )
+
+  lifecycle {
+    # Imagem nova ou script novo não recriam o nó (o cloud-init só roda na criação).
+    ignore_changes = [source_details[0].source_id, metadata]
+
+    # Trava de custo: impede que o plan crie mais do que o Always Free cobre.
+    precondition {
+      condition     = !var.enforce_always_free || (local.a1_instance_count <= 2 && local.a1_total_ocpus <= 2 && local.a1_total_memory <= 12)
+      error_message = "Acima do Always Free para Ampere A1 (máx. 2 instâncias, 2 OCPUs e 12 GB no total). Pedido: ${local.a1_instance_count} instâncias, ${local.a1_total_ocpus} OCPUs, ${local.a1_total_memory} GB. Reduza master/worker ou defina enforce_always_free = false (o excedente será COBRADO)."
+    }
+    precondition {
+      condition     = !var.enforce_always_free || local.total_boot_gbs <= 200
+      error_message = "Os boot volumes somam ${local.total_boot_gbs} GB; o Always Free cobre 200 GB de block storage no total."
+    }
+    precondition {
+      condition     = length(data.oci_core_images.srv_k8s_image.images) > 0
+      error_message = "Nenhuma imagem Oracle Linux ${var.os_version} encontrada para o shape ${var.instance_shape} nesta região."
+    }
+  }
+}
+
+# ------------------------------------------------------------------------------
+# 3. WORKERS (srv-k8s-02...: ARM64, padrão 1 worker de 1 OCPU / 6 GB, sub-rede privada)
+# ------------------------------------------------------------------------------
+resource "oci_core_instance" "srv_k8s_worker" {
+  count               = var.worker_count
+  availability_domain = local.k8s_ad
+  compartment_id      = var.compartment_ocid
+  display_name        = "srv-k8s-0${count.index + 2}"
+  shape               = var.instance_shape
+
+  shape_config {
+    ocpus         = var.worker_ocpus
+    memory_in_gbs = var.worker_memory_in_gbs
+  }
+
+  create_vnic_details {
+    subnet_id        = oci_core_subnet.k8s_private_subnet.id
+    assign_public_ip = false # 100% privado
+    display_name     = "vnic-srv-k8s-0${count.index + 2}"
+    hostname_label   = "srv-k8s-0${count.index + 2}"
+    private_ip       = "10.0.2.1${count.index + 2}"
+  }
+
+  source_details {
+    source_type             = "image"
+    source_id               = data.oci_core_images.srv_k8s_image.images[0].id
+    boot_volume_size_in_gbs = var.boot_volume_size_in_gbs
+  }
+
+  metadata = merge(
+    { ssh_authorized_keys = local.ssh_public_key },
+    var.install_kubernetes ? {
+      user_data = base64encode(templatefile("${path.module}/templates/k8s-node.sh.tftpl", {
+        role               = "worker"
+        kubernetes_version = var.kubernetes_version
+        master_ip          = local.master_ip
+        kubeadm_token      = local.kubeadm_token
+        pod_network_cidr   = var.pod_network_cidr
+      }))
+    } : {}
+  )
+
+  lifecycle {
+    ignore_changes = [source_details[0].source_id, metadata]
+  }
+}

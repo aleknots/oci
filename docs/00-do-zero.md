@@ -1,0 +1,262 @@
+# Do zero ao cluster Kubernetes na OCI (Always Free)
+
+Este guia leva você de **nenhuma conta** até um **cluster Kubernetes de 2 nós rodando na Oracle Cloud**, sem instalar Terraform no seu computador: tudo roda no GitHub Actions. Você só precisa de um navegador e de um terminal com `ssh` (Linux, macOS, WSL ou PowerShell do Windows).
+
+Tempo estimado: 40 minutos na primeira vez.
+
+| Passo | Onde | O que |
+| :-: | :--- | :--- |
+| 1 | Oracle Cloud | Criar a conta e escolher a home region |
+| 2 | GitHub | Fazer fork deste repositório e habilitar o Actions |
+| 3 | Oracle Cloud | Criar grupo, usuário de automação e política (IAM) |
+| 4 | Oracle Cloud | Gerar a API key do usuário de automação |
+| 5 | Seu computador + GitHub | Gerar a chave SSH e cadastrar os secrets |
+| 6 | GitHub Actions | Rodar a pipeline (3 cliques) |
+| 7 | Seu computador | Entrar no cluster |
+
+---
+
+## O que será criado (e quanto custa)
+
+```text
+Internet ──► srv-bst-01 (Bastion, IP público, SSH)
+                 │ ProxyJump
+                 ▼
+        ┌── sub-rede privada 10.0.2.0/24 (sem IP público) ──┐
+        │ srv-k8s-01  control plane   1 OCPU ARM / 6 GB     │
+        │ srv-k8s-02  worker          1 OCPU ARM / 6 GB     │
+        └──────────────── saída via NAT Gateway ────────────┘
+```
+
+| Recurso | Limite Always Free | Uso |
+| :--- | :--- | :--- |
+| Ampere A1 (ARM) | 2 OCPUs e 12 GB no total | 2 OCPUs e 12 GB |
+| AMD E2.1.Micro | até 2 VMs | 1 (Bastion) |
+| Block Volume | 200 GB | 150 GB (3 × 50 GB) |
+| Object Storage | 20 GB | poucos KB (state do Terraform) |
+
+**Custo: R$ 0,00**, desde que você não mude os tamanhos. O projeto tem uma trava (`enforce_always_free`) que faz a pipeline falhar antes de criar qualquer coisa acima do gratuito. Fonte dos limites: [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+
+As VMs ligam às 08:30 e desligam às 18:30 (horário de Brasília) automaticamente.
+
+---
+
+## Passo 1: Conta na Oracle Cloud
+
+1. Cadastre-se em <https://www.oracle.com/cloud/free/>. Pede cartão de crédito só para verificação.
+2. **Home region**: escolha com calma, **não dá para trocar depois** e os recursos Always Free só existem nela. Prefira uma região próxima; se depois aparecer `Out of host capacity`, é falta momentânea de máquinas ARM na região (tente de novo mais tarde).
+3. Anote o **identificador da região** (ex.: `sa-saopaulo-1`, `us-ashburn-1`, `sa-vinhedo-1`). Ele aparece no passo 4.
+
+> **Dica:** contas que ficam só no período gratuito podem ter VMs ociosas recuperadas pela Oracle. Fazer upgrade para **Pay As You Go** mantém tudo gratuito dentro dos limites Always Free e evita isso. Com a trava `enforce_always_free`, este projeto não cria nada pago.
+
+---
+
+## Passo 2: Fork no GitHub
+
+1. Neste repositório, clique em **Fork** → **Create fork**.
+2. No seu fork, abra a aba **Actions** e clique em **I understand my workflows, go ahead and enable them**. (O GitHub desabilita workflows em forks por segurança.)
+
+Nada do código precisa ser alterado.
+
+---
+
+## Passo 3: IAM — grupo, usuário e política
+
+A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio** (o `Default`). Não procure "Groups" direto no menu; ele fica dentro do domínio.
+
+### 3.1 Grupo `TerraformGroup`
+
+1. Menu ☰ → **Identity & Security** → **Domains**.
+2. No filtro **Compartment** (à esquerda), selecione o **compartimento raiz** (o nome da sua tenancy). Sem isso a lista fica vazia.
+3. Clique em **Default** → aba **User management** → role até **Groups** → **Create group**.
+4. Nome: `TerraformGroup` → **Create**.
+
+### 3.2 Usuário `svc_terraform`
+
+Por que um usuário separado? Para a pipeline não usar o seu usuário administrador (princípio do menor privilégio).
+
+1. Ainda em **Default** → **User management** → **Users** → **Create**.
+2. First name `svc`, Last name `terraform`, Username `svc_terraform`, e-mail: o seu (com alias, ex.: `voce+svc@gmail.com`, se o seu provedor aceitar).
+3. Em **Groups**, marque **TerraformGroup** → **Create**.
+
+### 3.3 Política
+
+1. Menu ☰ → **Identity & Security** → **Policies**.
+2. **Compartment**: o raiz (tenancy) → **Create Policy**.
+3. Name `TerraformIaCPolicy`, Description `Pipeline Terraform` → ative **Show manual editor** → cole:
+
+```text
+Allow group 'Default'/'TerraformGroup' to read compartments in tenancy
+Allow group 'Default'/'TerraformGroup' to manage virtual-network-family in tenancy
+Allow group 'Default'/'TerraformGroup' to manage instance-family in tenancy
+Allow group 'Default'/'TerraformGroup' to manage volume-family in tenancy
+Allow group 'Default'/'TerraformGroup' to manage object-family in tenancy
+Allow group 'Default'/'TerraformGroup' to manage resource-schedule-family in tenancy
+Allow any-user to manage instance-family in tenancy where request.principal.type='resourceschedule'
+```
+
+4. **Create**.
+
+| Linha | Para quê |
+| :--- | :--- |
+| 1 a 6 | o grupo do Terraform cria rede, VMs, discos, bucket e agendamentos |
+| 7 | o **Resource Scheduler** (não um usuário) pode ligar/desligar VMs |
+
+`'Default'/` é o nome do domínio onde está o grupo.
+
+---
+
+## Passo 4: API key do `svc_terraform`
+
+1. **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → **svc_terraform**.
+2. Aba **API keys** → **Add API key** → **Generate API key pair** → **Download private key** (arquivo `.pem`) → **Add**.
+3. Aparece o **Configuration file preview**. Copie e guarde:
+
+```ini
+[DEFAULT]
+user=ocid1.user.oc1..aaaa...        → OCI_USER_OCID
+fingerprint=12:34:56:...            → OCI_FINGERPRINT
+tenancy=ocid1.tenancy.oc1..aaaa...  → OCI_TENANCY_OCID
+region=sa-saopaulo-1                → OCI_REGION
+key_file=<path to your private keyfile>
+```
+
+> Guarde o `.pem` em lugar seguro. Quem tem esse arquivo age como o `svc_terraform` na sua conta.
+
+---
+
+## Passo 5: Chave SSH e secrets
+
+### 5.1 Chave SSH (para entrar nas VMs)
+
+No Linux, macOS, WSL **ou** PowerShell do Windows:
+
+```bash
+ssh-keygen -t ed25519 -C "oci-lab" -f ~/.ssh/oci_lab
+# Enter duas vezes (sem senha) ou defina uma senha
+cat ~/.ssh/oci_lab.pub
+```
+
+Saída parecida com `ssh-ed25519 AAAAC3Nza... oci-lab`: essa linha é a **chave pública**. A `~/.ssh/oci_lab` (sem `.pub`) é a privada e **nunca** sai do seu computador.
+
+### 5.2 Secrets do GitHub
+
+No seu fork: **Settings** → **Secrets and variables** → **Actions** → aba **Secrets** → **New repository secret**, um por linha:
+
+| Secret | Valor | Obrigatório |
+| :--- | :--- | :-: |
+| `OCI_TENANCY_OCID` | `tenancy=` do passo 4 | sim |
+| `OCI_USER_OCID` | `user=` do passo 4 | sim |
+| `OCI_FINGERPRINT` | `fingerprint=` do passo 4 | sim |
+| `OCI_REGION` | `region=` do passo 4 | sim |
+| `OCI_PRIVATE_KEY` | conteúdo **inteiro** do `.pem`, incluindo as linhas `-----BEGIN PRIVATE KEY-----` e `-----END PRIVATE KEY-----` | sim |
+| `SSH_PUBLIC_KEY` | a linha do `cat ~/.ssh/oci_lab.pub` | sim |
+| `OCI_COMPARTMENT_OCID` | OCID de um compartimento; se não criar, usa a raiz | não |
+
+Para copiar o `.pem` inteiro: abra no Bloco de Notas/VS Code, `Ctrl+A`, `Ctrl+C` e cole no secret.
+
+Opcional, aba **Variables** (não são segredo):
+
+| Variable | Exemplo | Para quê |
+| :--- | :--- | :--- |
+| `BASTION_ALLOWED_CIDR` | `200.100.50.25/32` | só o seu IP pode fazer SSH no Bastion (descubra o seu IP em <https://ifconfig.me>) |
+| `TF_STATE_BUCKET` | `meu-tfstate` | nome do bucket do state (padrão `iac-tfstate-bucket`) |
+
+---
+
+## Passo 6: Rodar a pipeline
+
+No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. Rode **três vezes**, nesta ordem, esperando cada uma terminar (✅):
+
+| # | target_stack | target_action | Tempo | O que acontece |
+| :-: | :--- | :--- | :-: | :--- |
+| 1 | `iac/remote-backend-stack` | `apply` | 1 min | cria o bucket que guarda o state do Terraform |
+| 2 | `iac/main-stack` | `plan` | 1 min | mostra o que será criado (cerca de 14 recursos); nada é criado |
+| 3 | `iac/main-stack` | `apply` | 3 min | cria rede, Bastion, 2 nós e agendamentos |
+
+Ao final do passo 3, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
+
+Depois disso, todo `git push` que altere `iac/**` roda só um **plan** (nunca cria nada sozinho).
+
+---
+
+## Passo 7: Entrar no cluster
+
+O Kubernetes é instalado **sozinho** nas VMs logo após o passo 6 (kubeadm + containerd + Flannel). Leva cerca de **10 minutos**.
+
+### 7.1 Acompanhar e testar
+
+Use o comando do output `kubernetes_status_command` (troque pelo IP do seu Bastion):
+
+```bash
+# carrega a chave no agente SSH (necessário para o ProxyJump)
+eval "$(ssh-agent -s)" && ssh-add ~/.ssh/oci_lab
+
+# log da instalação + nós do cluster
+ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'sudo tail -n 20 /var/log/k8s-bootstrap.log; kubectl get nodes -o wide'
+```
+
+Pronto quando os dois nós aparecem `Ready`:
+
+```text
+NAME         STATUS   ROLES           AGE   VERSION
+srv-k8s-01   Ready    control-plane   9m    v1.37.x
+srv-k8s-02   Ready    <none>          7m    v1.37.x
+```
+
+> **Windows (PowerShell):** o `ssh-agent` é um serviço. Rode uma vez como administrador `Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent`, depois `ssh-add $HOME\.ssh\oci_lab`.
+
+### 7.2 Usar o kubectl direto no control plane
+
+```bash
+ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11
+kubectl get pods -A
+kubectl create deployment hello --image=nginx --replicas=2
+kubectl get pods -o wide
+```
+
+### 7.3 Usar o kubectl (ou Freelens) no seu computador
+
+```bash
+# 1. copie o kubeconfig e aponte para o túnel local
+ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'cat ~/.kube/config' > ~/.kube/oci-lab.yaml
+sed -i 's#https://10.0.2.11:6443#https://127.0.0.1:6443#' ~/.kube/oci-lab.yaml   # no PowerShell: abra o arquivo e troque o endereço à mão
+
+# 2. abra o túnel em um terminal e deixe aberto
+ssh -N -L 6443:10.0.2.11:6443 opc@<IP_DO_BASTION>
+
+# 3. em outro terminal
+KUBECONFIG=~/.kube/oci-lab.yaml kubectl get nodes
+```
+
+---
+
+## Dia a dia
+
+| Quero | Como |
+| :--- | :--- |
+| Mudar horário de liga/desliga | edite `scheduler_start_cron` / `scheduler_stop_cron` em `iac/main-stack/variables.tf`, push, e rode `main-stack` + `apply` |
+| Ligar fora do horário | Console → Compute → Instances → Start (ou espere o agendamento) |
+| Apagar tudo | Run workflow → `iac/main-stack`, marque **destroy**, digite `iac/main-stack` em *confirm_destroy_path* |
+| Recriar do zero | destroy (acima) e depois `main-stack` + `apply` |
+
+O bucket do state não é apagado pela pipeline (proteção). Para remover tudo, inclusive ele, veja [`iac/remote-backend-stack/README.md`](../iac/remote-backend-stack/README.md).
+
+---
+
+## Problemas comuns
+
+| Mensagem | Causa e solução |
+| :--- | :--- |
+| Aviso `Secrets da OCI ainda não configurados` | faltam os secrets do passo 5 |
+| `Secret OCI_REGION ausente` | cadastre o `OCI_REGION` (passo 5.2) |
+| `401 NotAuthenticated` / `Falha ao autenticar na OCI` | `OCI_USER_OCID`, `OCI_FINGERPRINT` e `OCI_PRIVATE_KEY` não são da mesma API key, ou região errada. Refaça o passo 4 e atualize os 3 secrets |
+| `404 NotAuthorizedOrNotFound` | política do passo 3.3 ausente, com erro de digitação ou criada fora do compartimento raiz; ou o usuário não está no `TerraformGroup` |
+| `OCI_PRIVATE_KEY não tem cabeçalho PEM` | o secret não tem as linhas `-----BEGIN` / `-----END` |
+| `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada ou o `.pem` da API; use o conteúdo do `.pub` |
+| `Bucket ... não existe` | rode antes a linha 1 do passo 6 |
+| `Out of host capacity` | sem ARM livre na região agora; rode o `apply` de novo mais tarde (ele continua de onde parou) |
+| `Acima do Always Free` | alguém aumentou OCPU/RAM/workers além do gratuito |
+| `Permission denied (publickey)` no SSH | a chave privada usada não é par do `SSH_PUBLIC_KEY`, ou faltou o `ssh-add` |
+| Nó `NotReady` depois de 15 min | veja o log: `sudo cat /var/log/k8s-bootstrap.log` no nó |
+| VMs não ligam/desligam no horário | falta a última linha da política do passo 3.3 |

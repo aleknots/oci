@@ -1,0 +1,98 @@
+# Kubernetes na Oracle Cloud Always Free, com Terraform e GitHub Actions
+
+![Terraform](https://img.shields.io/badge/Terraform-1.17-844FBA?logo=terraform&logoColor=white)
+![OCI Provider](https://img.shields.io/badge/oracle%2Foci-~%3E%209.11-F80000)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-1.37%20(kubeadm)-326CE5?logo=kubernetes&logoColor=white)
+![Oracle Cloud](https://img.shields.io/badge/Oracle%20Cloud-Always%20Free-F80000?logo=oracle&logoColor=white)
+![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-green.svg)
+
+Faça **fork**, cadastre **7 secrets** e rode a pipeline: em cerca de 15 minutos você tem um **cluster Kubernetes de 2 nós** numa rede privada da Oracle Cloud, com Bastion, state remoto com trava e VMs que ligam e desligam sozinhas. **Custo zero** dentro do Always Free.
+
+👉 **Comece aqui: [docs/00-do-zero.md](docs/00-do-zero.md)** (passo a passo para quem nunca usou OCI).
+
+---
+
+## O que é criado
+
+```mermaid
+flowchart LR
+    GH[GitHub Actions] -->|1. apply| RB[(Bucket do state<br/>remote-backend-stack)]
+    GH -->|2. plan / 3. apply| MS[main-stack]
+    MS -. state + lock .-> RB
+    MS --> VCN[VCN 10.0.0.0/16]
+    VCN --> PUB[Sub-rede pública<br/>srv-bst-01 Bastion]
+    VCN --> PRIV[Sub-rede privada<br/>srv-k8s-01 control plane<br/>srv-k8s-02 worker]
+    PRIV -->|saída| NAT[NAT Gateway]
+    YOU[Você] -->|SSH| PUB
+    PUB -->|ProxyJump| PRIV
+```
+
+| VM | Função | Shape | Recursos | IP |
+| :--- | :--- | :--- | :--- | :--- |
+| `srv-bst-01` | Bastion (única porta aberta: SSH) | `VM.Standard.E2.1.Micro` | 1/8 OCPU, 1 GB | público + `10.0.1.5` |
+| `srv-k8s-01` | Control plane | `VM.Standard.A1.Flex` (ARM) | 1 OCPU, 6 GB | `10.0.2.11` |
+| `srv-k8s-02` | Worker | `VM.Standard.A1.Flex` (ARM) | 1 OCPU, 6 GB | `10.0.2.12` |
+
+- **Kubernetes instalado automaticamente** por cloud-init: containerd, kubeadm, Flannel.
+- **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
+- **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
+- **AD escolhido sozinho** conforme o shape disponível em cada região.
+- **State no Object Storage** com versionamento e lock (backend nativo `oci` do Terraform).
+
+---
+
+## Estrutura
+
+```text
+.
+├── docs/00-do-zero.md               # guia completo: conta, IAM, secrets, pipeline, acesso ao cluster
+├── .github/workflows/
+│   ├── provisioning-iac-oci.yml     # pipeline Terraform (plan / apply / destroy)
+│   └── yaml-lint.yml
+└── iac/
+    ├── remote-backend-stack/        # Stack 1: bucket do state
+    ├── main-stack/                  # Stack 2: rede, VMs, Kubernetes, agendamentos
+    │   └── templates/k8s-node.sh.tftpl   # bootstrap do Kubernetes (cloud-init)
+    └── scripts/destroy-all.sh       # limpeza de emergência (só recursos deste projeto)
+```
+
+## Secrets do GitHub Actions
+
+| Secret | Obrigatório |
+| :--- | :-: |
+| `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_REGION` | sim |
+| `OCI_PRIVATE_KEY` (conteúdo do `.pem` da API key) | sim |
+| `SSH_PUBLIC_KEY` (chave pública OpenSSH, uma linha) | sim |
+| `OCI_COMPARTMENT_OCID` (padrão: compartimento raiz) | não |
+
+Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-do-zero.md#passo-3-iam--grupo-usuário-e-política).
+
+## Pipeline
+
+**Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**:
+
+1. `iac/remote-backend-stack` + `apply`
+2. `iac/main-stack` + `plan`
+3. `iac/main-stack` + `apply`
+
+Push/PR em `iac/**` roda apenas `plan`. Destroy: marque *destroy* e confirme digitando `iac/main-stack`.
+
+## Execução local (opcional)
+
+Requer Terraform ≥ 1.12. Veja [iac/README.md](iac/README.md).
+
+## Documentação das stacks
+
+- [iac/README.md](iac/README.md): por que duas stacks, execução local e limpeza
+- [iac/remote-backend-stack/README.md](iac/remote-backend-stack/README.md)
+- [iac/main-stack/README.md](iac/main-stack/README.md): variáveis, outputs e personalização
+
+## Validação (01/12/2026)
+
+- As duas stacks passam em `terraform fmt -check`, `terraform init -backend=false` e `terraform validate` (Terraform 1.17, provider `oracle/oci` ~> 9.11).
+- O template de cloud-init (`k8s-node.sh.tftpl`) passa no `bash -n` e o `destroy-all.sh` no `shellcheck`.
+- O `apply` precisa de uma conta OCI e dos secrets acima, por isso roda só pela pipeline: o plan já falha se a configuração sair do Always Free.
+
+## Licença
+
+[MIT](LICENSE)

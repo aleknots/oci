@@ -1,0 +1,4 @@
+# Scripts executados no Linux (pipeline e cloud-init) precisam de fim de linha LF,
+# mesmo quando o repositório é clonado no Windows.
+* text=auto eol=lf
+*.pem binary

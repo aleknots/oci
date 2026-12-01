@@ -1,0 +1,300 @@
+name: Terraform OCI (Plan, Apply, Destroy)
+
+# Ordem de uso (primeira vez):
+#   1) Run workflow -> target_stack = iac/remote-backend-stack, action = apply  (cria o bucket do state)
+#   2) Run workflow -> target_stack = iac/main-stack,           action = plan   (confira o plano)
+#   3) Run workflow -> target_stack = iac/main-stack,           action = apply  (cria VCN, bastion e nós K8s)
+# Em push/PR que altere iac/**, roda apenas o PLAN da main-stack.
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'iac/**'
+      - '.github/workflows/provisioning-iac-oci.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'iac/**'
+      - '.github/workflows/provisioning-iac-oci.yml'
+  workflow_dispatch:
+    inputs:
+      target_stack:
+        description: 'Stack (pasta) a executar'
+        required: true
+        default: 'iac/main-stack'
+        type: choice
+        options:
+          - 'iac/main-stack'
+          - 'iac/remote-backend-stack'
+      target_action:
+        description: 'Ação'
+        required: true
+        default: 'plan'
+        type: choice
+        options:
+          - 'plan'
+          - 'apply'
+      destroy:
+        description: 'Destroy (apenas iac/main-stack)'
+        required: false
+        default: false
+        type: boolean
+      confirm_destroy_path:
+        description: 'Para destruir, digite de novo o caminho da stack (ex.: iac/main-stack)'
+        required: false
+        default: ''
+        type: string
+
+# Nunca duas execuções mexendo no mesmo state ao mesmo tempo
+concurrency:
+  group: terraform-oci
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # necessário para baixar o state antigo (artefato) na migração única
+
+env:
+  TF_IN_AUTOMATION: 'true'
+  TF_INPUT: 'false'
+  TARGET: ${{ inputs.target_stack || 'iac/main-stack' }}
+  STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
+  OCI_KEY_FILE: /home/runner/.oci/oci_api_key.pem
+  SSH_KEY_FILE: /home/runner/.oci/ssh_public_key.pub
+  # Variáveis do Terraform (TF_VAR_<nome>) a partir dos secrets: nada de credencial gravada em arquivo .tfvars
+  TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+  TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+  TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+  TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID || secrets.OCI_TENANCY_OCID }}
+  TF_VAR_region: ${{ secrets.OCI_REGION }}
+  TF_VAR_private_key_path: /home/runner/.oci/oci_api_key.pem
+  TF_VAR_ssh_public_key_path: /home/runner/.oci/ssh_public_key.pub
+  TF_VAR_bucket_name: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
+  TF_VAR_bastion_allowed_cidr: ${{ vars.BASTION_ALLOWED_CIDR || '0.0.0.0/0' }}
+
+jobs:
+  # Num fork recém-criado, sem secrets, o push não deve falhar: apenas avisa e para.
+  check:
+    name: Verificar secrets
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        env:
+          HAS_TENANCY: ${{ secrets.OCI_TENANCY_OCID != '' }}
+        run: |
+          if [ "$HAS_TENANCY" = "true" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets da OCI ainda não configurados. Siga docs/00-do-zero.md (passo 5) e rode o workflow de novo."
+            [ "${{ github.event_name }}" != "workflow_dispatch" ] || exit 1
+          fi
+
+  terraform:
+    name: Terraform OCI Pipeline
+    needs: check
+    if: needs.check.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform CLI
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+
+      - name: Setup Python (OCI SDK para descobrir namespace e bucket)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validar secrets e gravar chaves no runner
+        env:
+          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          SSH_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for pair in TF_VAR_tenancy_ocid:OCI_TENANCY_OCID TF_VAR_user_ocid:OCI_USER_OCID TF_VAR_fingerprint:OCI_FINGERPRINT TF_VAR_region:OCI_REGION; do
+            v="${pair%%:*}"; secret="${pair##*:}"
+            if [ -z "${!v}" ]; then echo "::error::Secret $secret ausente (Settings > Secrets and variables > Actions)."; missing=1; fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+
+          mkdir -p /home/runner/.oci
+          if [ -z "$OCI_KEY" ]; then echo "::error::Secret OCI_PRIVATE_KEY vazio ou ausente."; exit 1; fi
+          printf '%s\n' "$OCI_KEY" > "$OCI_KEY_FILE"
+          # Aceita a chave colada com "\n" literais em vez de quebras de linha reais
+          if ! grep -q -- "-----BEGIN" "$OCI_KEY_FILE" || [ "$(wc -l < "$OCI_KEY_FILE")" -lt 3 ]; then
+            printf '%b\n' "$OCI_KEY" > "$OCI_KEY_FILE"
+          fi
+          chmod 600 "$OCI_KEY_FILE"
+          if ! grep -q -- "-----BEGIN.*PRIVATE KEY-----" "$OCI_KEY_FILE"; then
+            echo "::error::OCI_PRIVATE_KEY não tem cabeçalho PEM (-----BEGIN ... PRIVATE KEY-----)."
+            exit 1
+          fi
+
+          if [ "$TARGET" = "iac/main-stack" ]; then
+            if [ -z "$SSH_KEY" ]; then echo "::error::Secret SSH_PUBLIC_KEY vazio ou ausente."; exit 1; fi
+            printf '%s\n' "$SSH_KEY" > "$SSH_KEY_FILE"
+            if ! grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+) ' "$SSH_KEY_FILE"; then
+              echo "::error::SSH_PUBLIC_KEY deve ser uma chave PÚBLICA OpenSSH (começa com ssh-ed25519 ou ssh-rsa), não a chave privada nem a chave da API."
+              exit 1
+            fi
+          fi
+
+      - name: Descobrir namespace e verificar o bucket do state
+        id: oci
+        run: |
+          set -euo pipefail
+          pip install --quiet oci
+          python - <<'PY'
+          import os, oci
+          cfg = {
+              "user": os.environ["TF_VAR_user_ocid"],
+              "fingerprint": os.environ["TF_VAR_fingerprint"],
+              "tenancy": os.environ["TF_VAR_tenancy_ocid"],
+              "region": os.environ["TF_VAR_region"],
+              "key_file": os.environ["OCI_KEY_FILE"],
+          }
+          client = oci.object_storage.ObjectStorageClient(cfg)
+          try:
+              ns = client.get_namespace().data
+          except oci.exceptions.ServiceError as e:
+              print(f"::error::Falha ao autenticar na OCI ({e.status} {e.code}). Confira OCI_USER_OCID, OCI_FINGERPRINT, OCI_PRIVATE_KEY e se a API key está no usuário certo.")
+              raise SystemExit(1)
+          bucket = os.environ["STATE_BUCKET"]
+          try:
+              client.get_bucket(ns, bucket)
+              exists = "true"
+          except oci.exceptions.ServiceError as e:
+              if e.status != 404:
+                  print(f"::error::Erro ao consultar o bucket {bucket}: {e.status} {e.code}. Falta permissão 'manage object-family' para o grupo do Terraform?")
+                  raise SystemExit(1)
+              exists = "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"namespace={ns}\nbucket_exists={exists}\n")
+          print(f"namespace={ns} bucket={bucket} existe={exists}")
+          PY
+
+      # ---------------- remote-backend-stack (state local, bucket importado se já existir) ----------------
+      - name: '[backend] Init e import do bucket existente'
+        if: env.TARGET == 'iac/remote-backend-stack'
+        working-directory: iac/remote-backend-stack
+        run: |
+          set -euo pipefail
+          terraform init
+          if [ "${{ steps.oci.outputs.bucket_exists }}" = "true" ]; then
+            echo "Bucket $STATE_BUCKET já existe: importando para o state desta execução."
+            terraform import oci_objectstorage_bucket.tf_state_bucket "n/${{ steps.oci.outputs.namespace }}/b/$STATE_BUCKET"
+          fi
+
+      - name: '[backend] Bloquear destroy pela pipeline'
+        if: env.TARGET == 'iac/remote-backend-stack' && inputs.destroy == true
+        run: |
+          echo "::error::O bucket do state não é destruído pela pipeline (prevent_destroy). Destrua a main-stack primeiro e siga iac/remote-backend-stack/README.md."
+          exit 1
+
+      # ---------------- main-stack (state remoto no bucket, backend 'oci') ----------------
+      - name: '[main] Exigir o bucket do state'
+        if: env.TARGET == 'iac/main-stack' && steps.oci.outputs.bucket_exists != 'true'
+        run: |
+          echo "::error::Bucket '$STATE_BUCKET' não existe. Rode antes: Run workflow > target_stack = iac/remote-backend-stack > action = apply."
+          exit 1
+
+      - name: '[main] Gerar backend.hcl e init'
+        if: env.TARGET == 'iac/main-stack'
+        working-directory: iac/main-stack
+        run: |
+          set -euo pipefail
+          cat > backend.hcl <<EOF
+          bucket           = "$STATE_BUCKET"
+          namespace        = "${{ steps.oci.outputs.namespace }}"
+          key              = "main-stack/terraform.tfstate"
+          region           = "$TF_VAR_region"
+          auth             = "APIKey"
+          tenancy_ocid     = "$TF_VAR_tenancy_ocid"
+          user_ocid        = "$TF_VAR_user_ocid"
+          fingerprint      = "$TF_VAR_fingerprint"
+          private_key_path = "$OCI_KEY_FILE"
+          EOF
+          terraform init -backend-config=backend.hcl
+
+      # Migração única: versões antigas deste workflow guardavam o state como artefato do GitHub.
+      - name: '[main] Baixar state antigo (artefato), se houver'
+        if: env.TARGET == 'iac/main-stack'
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          name: oci-main-stack-tfstate
+          path: /tmp/legacy-state
+          search_artifacts: true
+          if_no_artifact_found: ignore
+
+      - name: '[main] Migrar state antigo para o bucket (apenas se o bucket estiver vazio)'
+        if: env.TARGET == 'iac/main-stack'
+        working-directory: iac/main-stack
+        run: |
+          set -euo pipefail
+          LEGACY=/tmp/legacy-state/terraform.tfstate
+          if [ ! -s "$LEGACY" ]; then echo "Sem state antigo para migrar."; exit 0; fi
+          if [ -n "$(terraform state list 2>/dev/null)" ]; then
+            echo "State remoto já tem recursos: migração ignorada."
+            exit 0
+          fi
+          if ! jq -e '.resources | length > 0' "$LEGACY" >/dev/null; then
+            echo "State antigo está vazio: nada a migrar."
+            exit 0
+          fi
+          echo "Migrando state antigo (artefato) para o bucket..."
+          terraform state push "$LEGACY"
+          terraform state list
+
+      # ---------------- comandos comuns ----------------
+      - name: Terraform fmt e validate
+        working-directory: ${{ env.TARGET }}
+        run: |
+          terraform fmt -check -diff
+          terraform validate -no-color
+
+      - name: Terraform Plan
+        if: github.event_name != 'workflow_dispatch' || (inputs.target_action == 'plan' && inputs.destroy != true)
+        working-directory: ${{ env.TARGET }}
+        run: terraform plan -no-color
+
+      - name: Terraform Apply
+        if: github.event_name == 'workflow_dispatch' && inputs.target_action == 'apply' && inputs.destroy != true
+        working-directory: ${{ env.TARGET }}
+        run: |
+          set -euo pipefail
+          terraform apply -auto-approve -no-color
+          {
+            echo "### Outputs de \`$TARGET\`"
+            echo '```'
+            terraform output -no-color
+            echo '```'
+            if [ "$TARGET" = "iac/main-stack" ]; then
+              echo "### Próximos passos"
+              echo "1. Aguarde ~10 minutos: o Kubernetes está sendo instalado nas VMs pelo cloud-init."
+              echo "2. Rode no seu computador o comando do output \`kubernetes_status_command\` (precisa da chave SSH privada que combina com o secret SSH_PUBLIC_KEY)."
+              echo "3. Guia completo: \`docs/00-do-zero.md\`, passo 7."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform Destroy (main-stack)
+        if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET == 'iac/main-stack'
+        working-directory: ${{ env.TARGET }}
+        env:
+          CONFIRM: ${{ inputs.confirm_destroy_path }}
+        run: |
+          if [ "$CONFIRM" != "$TARGET" ]; then
+            echo "::error::Confirmação '$CONFIRM' diferente de '$TARGET'. Destroy cancelado."
+            exit 1
+          fi
+          terraform destroy -auto-approve -no-color

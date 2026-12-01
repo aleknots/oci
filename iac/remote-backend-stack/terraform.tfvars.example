@@ -1,0 +1,8 @@
+# Copie para terraform.tfvars (ignorado pelo Git) para rodar localmente.
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaaxxxxxx"
+user_ocid        = "ocid1.user.oc1..aaaaaaaaxxxxxx"
+fingerprint      = "xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx"
+private_key_path = "~/.oci/oci_api_key.pem"
+compartment_ocid = "ocid1.compartment.oc1..aaaaaaaaxxxxxx" # pode ser o OCID da tenancy (root)
+region           = "us-ashburn-1"
+bucket_name      = "iac-tfstate-bucket"
