@@ -24,7 +24,7 @@ As duas últimas usam o backend nativo `oci` do Terraform (1.12+), com state no 
 
 **Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, um de cada vez:
 
-| # | target_stack | target_action | O que faz |
+| # | stack | acao | O que faz |
 | :-: | :--- | :--- | :--- |
 | 1 | `iac/remote-backend-stack` | `apply` | cria o bucket do state |
 | 2 | `iac/network-stack` | `plan` | mostra os 9 recursos de rede; nada muda |
@@ -49,7 +49,7 @@ Sempre na ordem inversa da criação:
 
 | Quero | Como |
 | :--- | :--- |
-| Apagar VMs e agendamentos (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy** e digite `iac/main-stack` em *confirm_destroy_path* |
+| Apagar VMs e agendamentos (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy** e digite `iac/main-stack` em *confirmar* |
 | Apagar também a rede | depois do anterior: `iac/network-stack`, marque **destroy** e digite `iac/network-stack` |
 | Apagar também o bucket do state | depois dos dois, pelo console: [remote-backend-stack/README.md](remote-backend-stack/README.md#apagar-o-bucket-só-no-fim-de-tudo) |
 

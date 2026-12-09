@@ -4,7 +4,7 @@ Cria o bucket **`iac-tfstate-bucket`** (privado, versionado) que guarda o state 
 
 ## Executar (pela pipeline)
 
-**Actions → Terraform OCI → Run workflow** → `target_stack = iac/remote-backend-stack`, `target_action = apply`.
+**Actions → Terraform OCI → Run workflow** → `stack = iac/remote-backend-stack`, `acao = apply`.
 
 - Se o bucket ainda não existe, ele é criado.
 - Se já existe, a pipeline faz `terraform import` e o apply não muda nada (pode rodar quantas vezes quiser).
@@ -24,7 +24,7 @@ Este projeto não roda Terraform localmente: tudo passa pelo GitHub Actions ([gu
 
 O bucket tem `prevent_destroy = true` e a pipeline recusa destruí-lo, porque ele guarda o state de toda a infraestrutura. Para apagar de propósito, depois que não houver mais nada:
 
-1. **Destrua pela pipeline, nesta ordem**: `iac/main-stack` e depois `iac/network-stack` (Run workflow, marque **destroy** e digite o caminho da stack em *confirm_destroy_path*).
+1. **Destrua pela pipeline, nesta ordem**: `iac/main-stack` e depois `iac/network-stack` (Run workflow, marque **destroy** e digite o caminho da stack em *confirmar*).
 2. No console: ☰ → **Storage** → **Buckets** → `iac-tfstate-bucket`.
 3. Aba **Objects**: selecione tudo → **Delete**. Como o bucket é versionado, ative **Show deleted objects** e apague também as versões antigas.
 4. **Actions** (ou **More actions**) → **Delete** o bucket.

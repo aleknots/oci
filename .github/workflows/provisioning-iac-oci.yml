@@ -20,7 +20,7 @@ on:
       - '.github/workflows/provisioning-iac-oci.yml'
   workflow_dispatch:
     inputs:
-      target_stack:
+      stack:
         description: 'Stack (pasta) a executar'
         required: true
         default: 'iac/network-stack'
@@ -29,7 +29,7 @@ on:
           - 'iac/remote-backend-stack'
           - 'iac/network-stack'
           - 'iac/main-stack'
-      target_action:
+      acao:
         description: 'Ação'
         required: true
         default: 'plan'
@@ -42,7 +42,7 @@ on:
         required: false
         default: false
         type: boolean
-      confirm_destroy_path:
+      confirmar:
         description: 'Para destruir, digite de novo o caminho da stack (ex.: iac/main-stack)'
         required: false
         default: ''
@@ -111,7 +111,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target_stack) || '["iac/network-stack","iac/main-stack"]') }}
+        stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.stack) || '["iac/network-stack","iac/main-stack"]') }}
     env:
       TARGET: ${{ matrix.stack }}
 
@@ -221,7 +221,7 @@ jobs:
       - name: '[stack] Exigir o bucket do state'
         if: env.TARGET != 'iac/remote-backend-stack' && steps.oci.outputs.bucket_exists != 'true'
         run: |
-          echo "::error::Bucket '$STATE_BUCKET' não existe. Rode antes: Run workflow > target_stack = iac/remote-backend-stack > action = apply."
+          echo "::error::Bucket '$STATE_BUCKET' não existe. Rode antes: Run workflow > stack = iac/remote-backend-stack > acao = apply."
           exit 1
 
       - name: '[stack] Gerar backend.hcl e init'
@@ -250,12 +250,12 @@ jobs:
           terraform validate -no-color
 
       - name: Terraform Plan
-        if: github.event_name != 'workflow_dispatch' || (inputs.target_action == 'plan' && inputs.destroy != true)
+        if: github.event_name != 'workflow_dispatch' || (inputs.acao == 'plan' && inputs.destroy != true)
         working-directory: ${{ env.TARGET }}
         run: terraform plan -no-color
 
       - name: Terraform Apply
-        if: github.event_name == 'workflow_dispatch' && inputs.target_action == 'apply' && inputs.destroy != true
+        if: github.event_name == 'workflow_dispatch' && inputs.acao == 'apply' && inputs.destroy != true
         working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail
@@ -281,7 +281,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET != 'iac/remote-backend-stack'
         working-directory: ${{ env.TARGET }}
         env:
-          CONFIRM: ${{ inputs.confirm_destroy_path }}
+          CONFIRM: ${{ inputs.confirmar }}
         run: |
           if [ "$CONFIRM" != "$TARGET" ]; then
             echo "::error::Confirmação '$CONFIRM' diferente de '$TARGET'. Destroy cancelado."

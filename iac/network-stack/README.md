@@ -19,9 +19,9 @@ State próprio no bucket: `network-stack/terraform.tfstate`.
 
 Pré-requisito: o bucket da `remote-backend-stack`.
 
-**Run workflow** → `target_stack = iac/network-stack` → `plan` (confira) → `apply`.
+**Run workflow** → `stack = iac/network-stack` → `plan` (confira) → `apply`.
 
-Destroy: só **depois** de destruir a `main-stack` (as VMs usam as sub-redes). Marque **destroy** e digite `iac/network-stack` em *confirm_destroy_path*.
+Destroy: só **depois** de destruir a `main-stack` (as VMs usam as sub-redes). Marque **destroy** e digite `iac/network-stack` em *confirmar*.
 
 ## Variáveis
 
