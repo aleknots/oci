@@ -1,0 +1,11 @@
+# Referência do backend "oci" da network-stack. A pipeline gera este arquivo
+# a partir dos secrets; ele não faz parte do fluxo.
+bucket           = "iac-tfstate-bucket"
+namespace        = "seu-namespace-do-object-storage"
+key              = "network-stack/terraform.tfstate"
+region           = "us-ashburn-1"
+auth             = "APIKey"
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaaxxxxxx"
+user_ocid        = "ocid1.user.oc1..aaaaaaaaxxxxxx"
+fingerprint      = "xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx"
+private_key_path = "~/.oci/oci_api_key.pem"

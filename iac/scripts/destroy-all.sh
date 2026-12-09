@@ -3,7 +3,7 @@
 # Limpeza da infraestrutura DESTE projeto na OCI.
 #
 # Uso:
-#   bash iac/scripts/destroy-all.sh                         # destrói a main-stack e limpa órfãos do projeto
+#   bash iac/scripts/destroy-all.sh                         # destrói main-stack e network-stack e limpa órfãos do projeto
 #   bash iac/scripts/destroy-all.sh --include-state-bucket  # também apaga o bucket do state (tudo, inclusive histórico)
 #   bash iac/scripts/destroy-all.sh --yes                   # não pede confirmação
 #
@@ -52,14 +52,16 @@ if [ "$ASSUME_YES" != true ]; then
   }
 fi
 
-# 1. Caminho normal: terraform destroy da main-stack (usa o state remoto)
-echo "🧹 [1/2] terraform destroy na main-stack..."
-if [ -f "${MAIN_DIR}/backend.hcl" ]; then
-  (cd "$MAIN_DIR" && terraform init -input=false -backend-config=backend.hcl >/dev/null && terraform destroy -auto-approve) ||
-    echo "⚠️  terraform destroy falhou; seguindo para a limpeza de órfãos."
-else
-  echo "ℹ️  ${MAIN_DIR}/backend.hcl não encontrado; pulando o terraform destroy."
-fi
+# 1. Caminho normal: terraform destroy da main-stack e depois da network-stack (state remoto)
+for STACK_DIR in "$MAIN_DIR" "${REPO_ROOT}/iac/network-stack"; do
+  echo "🧹 [1/2] terraform destroy em ${STACK_DIR#"$REPO_ROOT"/}..."
+  if [ -f "${STACK_DIR}/backend.hcl" ]; then
+    (cd "$STACK_DIR" && terraform init -input=false -backend-config=backend.hcl >/dev/null && terraform destroy -auto-approve -var-file="$TFVARS") ||
+      echo "⚠️  terraform destroy falhou; seguindo para a limpeza de órfãos."
+  else
+    echo "ℹ️  ${STACK_DIR}/backend.hcl não encontrado; pulando o terraform destroy."
+  fi
+done
 
 # 2. Rede de segurança: remove órfãos com os nomes do projeto via OCI Python SDK
 command -v python3 >/dev/null || {

@@ -53,7 +53,7 @@ locals {
 
   # Token do kubeadm (formato exigido: 6 + 16 caracteres [a-z0-9]).
   # Derivado da chave da API (secreta) + OCID da VCN: estável entre execuções e sem provider extra.
-  kubeadm_token_hash = sha256("${filesha256(pathexpand(var.private_key_path))}-${oci_core_vcn.k8s_vcn.id}-kubeadm")
+  kubeadm_token_hash = sha256("${filesha256(pathexpand(var.private_key_path))}-${coalesce(local.vcn_id, "sem-rede")}-kubeadm")
   kubeadm_token      = "${substr(local.kubeadm_token_hash, 0, 6)}.${substr(local.kubeadm_token_hash, 6, 16)}"
 }
 
@@ -91,7 +91,7 @@ resource "oci_core_instance" "srv_bst_01" {
   defined_tags  = local.defined_tags
 
   create_vnic_details {
-    subnet_id        = oci_core_subnet.bastion_subnet.id
+    subnet_id        = local.bastion_subnet_id
     assign_public_ip = true
     display_name     = "vnic-srv-bst-01"
     hostname_label   = "srv-bst-01"
@@ -114,6 +114,10 @@ resource "oci_core_instance" "srv_bst_01" {
     # Oracle-Tags: tags automáticas da OCI (veja tags.tf).
     ignore_changes = [source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
 
+    precondition {
+      condition     = local.network_ready
+      error_message = "A rede ainda não existe (outputs da network-stack vazios). Rode antes: Run workflow > target_stack = iac/network-stack > action = apply."
+    }
     precondition {
       condition     = length(data.oci_core_images.srv_bst_image.images) > 0
       error_message = "Nenhuma imagem Oracle Linux ${var.os_version} encontrada para o shape ${var.bastion_shape} nesta região."
@@ -139,7 +143,7 @@ resource "oci_core_instance" "srv_k8s_01" {
   }
 
   create_vnic_details {
-    subnet_id        = oci_core_subnet.k8s_private_subnet.id
+    subnet_id        = local.k8s_private_subnet_id
     assign_public_ip = false # 100% privado
     display_name     = "vnic-srv-k8s-01"
     hostname_label   = "srv-k8s-01"
@@ -205,7 +209,7 @@ resource "oci_core_instance" "srv_k8s_worker" {
   }
 
   create_vnic_details {
-    subnet_id        = oci_core_subnet.k8s_private_subnet.id
+    subnet_id        = local.k8s_private_subnet_id
     assign_public_ip = false # 100% privado
     display_name     = "vnic-srv-k8s-0${count.index + 2}"
     hostname_label   = "srv-k8s-0${count.index + 2}"

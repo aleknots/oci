@@ -51,7 +51,8 @@ flowchart LR
 │   └── yaml-lint.yml
 └── iac/
     ├── remote-backend-stack/        # Stack 1: bucket do state
-    ├── main-stack/                  # Stack 2: rede, VMs, Kubernetes, agendamentos
+    ├── network-stack/               # Stack 2: VCN, gateways, rotas, security lists, sub-redes
+    ├── main-stack/                  # Stack 3: VMs, Kubernetes, agendamentos (usa a rede da stack 2)
     │   └── templates/k8s-node.sh.tftpl   # bootstrap do Kubernetes (cloud-init)
     └── scripts/destroy-all.sh       # limpeza de emergência (só recursos deste projeto)
 ```
@@ -69,22 +70,21 @@ Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-d
 
 ## Pipeline
 
-**Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**:
+**Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, um de cada vez:
 
-1. `iac/remote-backend-stack` + `apply`
-2. `iac/main-stack` + `plan`
-3. `iac/main-stack` + `apply`
+1. `iac/remote-backend-stack` + `apply` (bucket do state)
+2. `iac/network-stack` + `plan`, depois `apply` (rede)
+3. `iac/main-stack` + `plan`, depois `apply` (VMs e Kubernetes)
 
-Push/PR em `iac/**` roda apenas `plan`. Destroy: marque *destroy* e confirme digitando `iac/main-stack`.
-
-Quer só a rede primeiro? Nos passos 2 e 3 escolha **scope = `network`**; depois rode `apply` com **scope = `all`**.
+Push/PR em `iac/**` roda apenas `plan` da network-stack e da main-stack. Destroy na ordem inversa: `iac/main-stack`, depois `iac/network-stack` (marque *destroy* e confirme digitando o caminho da stack).
 
 **Tudo roda pelo GitHub Actions**: não é preciso Terraform nem OCI CLI no seu computador.
 
 ## Documentação das stacks
 
-- [iac/README.md](iac/README.md): por que duas stacks, ordem de execução e limpeza
+- [iac/README.md](iac/README.md): por que três stacks, ordem de execução e limpeza
 - [iac/remote-backend-stack/README.md](iac/remote-backend-stack/README.md)
+- [iac/network-stack/README.md](iac/network-stack/README.md): rede e outputs consumidos pela main-stack
 - [iac/main-stack/README.md](iac/main-stack/README.md): variáveis, outputs e personalização
 
 ## Validação (01/12/2026)

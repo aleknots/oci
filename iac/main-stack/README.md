@@ -1,6 +1,6 @@
-# ☸️ Stack 2: Cluster Kubernetes privado + Bastion (Oracle Linux 9)
+# ☸️ Stack 3: Cluster Kubernetes privado + Bastion (Oracle Linux 9)
 
-Cria a rede, um **Bastion Host** e **2 nós ARM**, e instala o **Kubernetes** automaticamente, tudo dentro do **Always Free**.
+Cria um **Bastion Host** e **2 nós ARM** na rede da [network-stack](../network-stack/README.md) e instala o **Kubernetes** automaticamente, tudo dentro do **Always Free**. Esta stack não cria rede: lê os IDs da VCN e das sub-redes do state da network-stack (`terraform_remote_state`).
 
 | Hostname | Função | Shape | OCPUs | RAM | Sub-rede | IP |
 | :--- | :--- | :--- | :-: | :-: | :--- | :--- |
@@ -14,7 +14,7 @@ Cria a rede, um **Bastion Host** e **2 nós ARM**, e instala o **Kubernetes** au
 | Arquivo | Conteúdo |
 | :--- | :--- |
 | `provider.tf` | versões (Terraform ≥ 1.12, `oracle/oci ~> 9.11`) e backend `oci` |
-| `network.tf` | VCN, Internet/NAT Gateway, rotas, Security Lists e sub-redes |
+| `network.tf` | lê os outputs da network-stack (VCN e sub-redes) via `terraform_remote_state` |
 | `main.tf` | escolha de AD e imagem, as 3 VMs e a trava do Always Free |
 | `templates/k8s-node.sh.tftpl` | script do cloud-init que instala containerd + kubeadm e cria o cluster |
 | `scheduler.tf` | agendamentos liga/desliga e a política opcional |
@@ -48,7 +48,7 @@ O script roda **só na criação**. Mudar o script, a versão do Kubernetes ou a
 | `boot_volume_size_in_gbs` | `50` | por VM (mínimo da OCI: 47) |
 | `install_kubernetes` | `true` | `false` sobe as VMs limpas, para instalar o Kubernetes à mão |
 | `kubernetes_version` | `1.37` | versão menor do repositório `pkgs.k8s.io` |
-| `bastion_allowed_cidr` | `0.0.0.0/0` | na pipeline: variable `BASTION_ALLOWED_CIDR` com o seu IP/32 |
+| `bucket_name` | `iac-tfstate-bucket` | bucket de onde lê o state da network-stack (o SSH do Bastion é liberado na network-stack) |
 | `enable_resource_scheduler` | `true` | agendamento liga/desliga |
 | `scheduler_start_cron` / `scheduler_stop_cron` | `30 8 * * *` / `30 18 * * *` | horário em `scheduler_time_zone` |
 | `create_scheduler_policy` | `false` | `true` cria uma política restrita aos 2 agendamentos (exige `manage policies` para o grupo) |
@@ -63,14 +63,11 @@ Para mudar um valor na pipeline, altere o `default` em `variables.tf`, faça pus
 
 ## Executar
 
-Só pela pipeline (o bucket da `remote-backend-stack` precisa existir): [guia do zero, passo 6](../../docs/00-do-zero.md#passo-6-rodar-a-pipeline).
+Só pela pipeline, depois da `remote-backend-stack` e da `network-stack`: [guia do zero, passo 6](../../docs/00-do-zero.md#passo-6-rodar-a-pipeline).
 
-**Run workflow** → `target_stack = iac/main-stack` → `target_action = plan` ou `apply` → `scope`:
+**Run workflow** → `target_stack = iac/main-stack` → `plan` (confira) → `apply`. Sem a rede aplicada, o plan para com a mensagem "A rede ainda não existe".
 
-- `network`: só VCN, gateways, rotas, security lists e sub-redes.
-- `all`: tudo (rede, Bastion, nós e agendamentos).
-
-Destroy: marque **destroy** e digite `iac/main-stack` em *confirm_destroy_path*.
+Destroy: marque **destroy** e digite `iac/main-stack` em *confirm_destroy_path*. A rede continua; para apagá-la, destrua depois a `network-stack`.
 
 ## Outputs
 

@@ -12,8 +12,8 @@ region           = "us-ashburn-1"
 # Chave PÚBLICA OpenSSH (ssh-ed25519 ou ssh-rsa) usada para entrar nas VMs
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"
 
-# Restrinja o SSH do Bastion ao seu IP público (descubra com: curl ifconfig.me)
-bastion_allowed_cidr = "0.0.0.0/0"
+# Bucket do state: de onde esta stack lê os outputs da network-stack
+bucket_name = "iac-tfstate-bucket"
 
 # Cluster dentro do Always Free (Ampere A1: 2 OCPUs / 12 GB / 2 VMs no total)
 master_ocpus         = 1

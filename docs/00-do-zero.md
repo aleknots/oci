@@ -168,7 +168,7 @@ Em ambiente corporativo todo recurso tem dono, centro de custo e origem. As tags
 | `Owner` | dono do repositório no GitHub | variable `TAG_OWNER` | todos |
 | `CostCenter` | `always-free` | variable `TAG_COST_CENTER` | todos |
 | `ManagedBy` | `terraform` | fixo | todos |
-| `Stack` | `main-stack` / `remote-backend-stack` | fixo | todos |
+| `Stack` | `network-stack` / `main-stack` / `remote-backend-stack` | fixo | todos |
 | `Repository` | `owner/repo` do GitHub | automático | todos |
 | `Component` | `network`, `compute`, `scheduler`, `iam`, `terraform-state` | fixo | por tipo |
 | `Role` | `bastion`, `k8s-control-plane`, `k8s-worker` | fixo | VMs e VNICs |
@@ -304,31 +304,28 @@ Opcional, aba **Variables** (não são segredo):
 
 ## Passo 6: Rodar a pipeline
 
-No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. O formulário tem 5 campos:
+No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. O formulário tem 4 campos:
 
 | Campo | Para quê |
 | :--- | :--- |
-| **Stack (pasta) a executar** (`target_stack`) | `iac/remote-backend-stack` (bucket do state) ou `iac/main-stack` (rede, VMs, Kubernetes) |
+| **Stack (pasta) a executar** (`target_stack`) | `iac/remote-backend-stack` (bucket do state), `iac/network-stack` (rede) ou `iac/main-stack` (VMs, Kubernetes, agendamentos) |
 | **Ação** (`target_action`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
-| **Escopo** (`scope`) | **só vale para a `iac/main-stack`**: `network` = só a rede; `all` = tudo. Na `remote-backend-stack` é ignorado (deixe `all`) |
-| **Destroy** | só para apagar a `main-stack` (veja "Dia a dia") |
+| **Destroy** | apaga a `main-stack` ou a `network-stack` (veja "Dia a dia") |
 | **confirm_destroy_path** | deixe vazio, exceto no destroy |
 
-Rode nesta ordem, **um de cada vez**, esperando cada execução terminar (✅). Recomendado: criar a rede primeiro e conferir, depois o resto.
+Cada stack tem o próprio state: a rede fica separada das VMs, e apagar/recriar o cluster não encosta nela. Rode nesta ordem, **um de cada vez**, esperando cada execução terminar (✅):
 
-| # | Stack | Ação | Escopo | Tempo | O que acontece |
-| :-: | :--- | :--- | :--- | :-: | :--- |
-| 1 | `iac/remote-backend-stack` | `apply` | `all` (ignorado) | 1 min | cria o bucket que guarda o state do Terraform |
-| 2 | `iac/main-stack` | `plan` | `network` | 1 min | mostra os 9 recursos de rede; nada é criado |
-| 3 | `iac/main-stack` | `apply` | `network` | 1 min | **cria a rede**: VCN, gateways, rotas, security lists e sub-redes |
-| 4 | `iac/main-stack` | `plan` | `all` | 1 min | mostra o que falta (Bastion, 2 nós, agendamentos); nada é criado |
-| 5 | `iac/main-stack` | `apply` | `all` | 3 min | cria Bastion, 2 nós e agendamentos (a rede já existe e não muda) |
-
-Com pressa? Pule as linhas 2 e 3 e rode direto 4 e 5 com `all`: cria tudo de uma vez.
+| # | Stack | Ação | Tempo | O que acontece |
+| :-: | :--- | :--- | :-: | :--- |
+| 1 | `iac/remote-backend-stack` | `apply` | 1 min | cria o bucket que guarda o state do Terraform |
+| 2 | `iac/network-stack` | `plan` | 1 min | mostra os 9 recursos de rede; nada é criado |
+| 3 | `iac/network-stack` | `apply` | 1 min | **cria a rede**: VCN, gateways, rotas, security lists e sub-redes |
+| 4 | `iac/main-stack` | `plan` | 1 min | mostra Bastion, 2 nós e agendamentos; nada é criado |
+| 5 | `iac/main-stack` | `apply` | 3 min | cria Bastion, 2 nós e agendamentos na rede do passo 3 |
 
 Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 
-Depois disso, todo `git push` que altere `iac/**` roda só um **plan** (nunca cria nada sozinho).
+Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network-stack e da main-stack (nunca cria nada sozinho).
 
 ---
 
@@ -389,8 +386,9 @@ KUBECONFIG=~/.kube/oci-lab.yaml kubectl get nodes
 | :--- | :--- |
 | Mudar horário de liga/desliga | edite `scheduler_start_cron` / `scheduler_stop_cron` em `iac/main-stack/variables.tf`, push, e rode `main-stack` + `apply` |
 | Ligar fora do horário | Console → Compute → Instances → Start (ou espere o agendamento) |
-| Apagar tudo | Run workflow → `iac/main-stack`, marque **destroy**, digite `iac/main-stack` em *confirm_destroy_path* |
-| Recriar do zero | destroy (acima) e depois `main-stack` + `apply` |
+| Apagar o cluster (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy**, digite `iac/main-stack` em *confirm_destroy_path* |
+| Apagar também a rede | depois do anterior: `iac/network-stack`, marque **destroy**, digite `iac/network-stack` |
+| Recriar o cluster do zero | destroy da `main-stack` e depois `main-stack` + `apply` (a rede continua) |
 
 O bucket do state não é apagado pela pipeline (proteção). Para remover tudo, inclusive ele, veja [`iac/remote-backend-stack/README.md`](../iac/remote-backend-stack/README.md).
 

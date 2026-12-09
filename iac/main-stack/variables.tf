@@ -36,10 +36,10 @@ variable "ssh_public_key_path" {
   default     = "~/.ssh/id_rsa.pub"
 }
 
-variable "bastion_allowed_cidr" {
+variable "bucket_name" {
   type        = string
-  description = "CIDR autorizado a fazer SSH no Bastion. Use o seu IP público com /32 (ex.: 200.100.50.25/32) para não expor a porta 22 à internet inteira."
-  default     = "0.0.0.0/0"
+  description = "Bucket do state (remote-backend-stack), de onde esta stack lê os outputs da network-stack"
+  default     = "iac-tfstate-bucket"
 }
 
 # Sistema operacional: Oracle Linux (o bootstrap do Kubernetes usa dnf)

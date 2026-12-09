@@ -1,11 +1,11 @@
 name: Terraform OCI (Plan, Apply, Destroy)
 
-# Ordem de uso (primeira vez):
-#   1) Run workflow -> target_stack = iac/remote-backend-stack, action = apply  (cria o bucket do state)
-#   2) Run workflow -> target_stack = iac/main-stack,           action = plan   (confira o plano)
-#   3) Run workflow -> target_stack = iac/main-stack,           action = apply  (cria VCN, bastion e nós K8s)
-# Opcional: scope = network no passo 2/3 cria só a rede (VCN, gateways, rotas, security lists, sub-redes).
-# Em push/PR que altere iac/**, roda apenas o PLAN da main-stack.
+# Ordem de uso (primeira vez), um Run workflow de cada vez:
+#   1) iac/remote-backend-stack + apply  (cria o bucket do state)
+#   2) iac/network-stack        + plan / apply  (VCN, gateways, rotas, security lists, sub-redes)
+#   3) iac/main-stack           + plan / apply  (Bastion, nós K8s, agendamentos; lê a rede da network-stack)
+# Destroy na ordem inversa: main-stack, depois network-stack.
+# Em push/PR que altere iac/**, roda apenas o PLAN da network-stack e da main-stack.
 
 on:
   push:
@@ -23,11 +23,12 @@ on:
       target_stack:
         description: 'Stack (pasta) a executar'
         required: true
-        default: 'iac/main-stack'
+        default: 'iac/network-stack'
         type: choice
         options:
-          - 'iac/main-stack'
           - 'iac/remote-backend-stack'
+          - 'iac/network-stack'
+          - 'iac/main-stack'
       target_action:
         description: 'Ação'
         required: true
@@ -36,16 +37,8 @@ on:
         options:
           - 'plan'
           - 'apply'
-      scope:
-        description: 'Escopo (só iac/main-stack; ignorado no backend): network = só a rede, all = tudo'
-        required: true
-        default: 'all'
-        type: choice
-        options:
-          - 'all'
-          - 'network'
       destroy:
-        description: 'Destroy (apenas iac/main-stack)'
+        description: 'Destroy (network-stack ou main-stack; destrua a main-stack antes da network-stack)'
         required: false
         default: false
         type: boolean
@@ -62,12 +55,10 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read # necessário para baixar o state antigo (artefato) na migração única
 
 env:
   TF_IN_AUTOMATION: 'true'
   TF_INPUT: 'false'
-  TARGET: ${{ inputs.target_stack || 'iac/main-stack' }}
   STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
   OCI_KEY_FILE: /home/runner/.oci/oci_api_key.pem
   SSH_KEY_FILE: /home/runner/.oci/ssh_public_key.pub
@@ -111,10 +102,18 @@ jobs:
           fi
 
   terraform:
-    name: Terraform OCI Pipeline
+    name: Terraform ${{ matrix.stack }}
     needs: check
     if: needs.check.outputs.configured == 'true'
     runs-on: ubuntu-latest
+    # Run workflow: só a stack escolhida. Push/PR: plan da network-stack e depois da main-stack.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.target_stack) || '["iac/network-stack","iac/main-stack"]') }}
+    env:
+      TARGET: ${{ matrix.stack }}
 
     steps:
       - name: Checkout
@@ -215,25 +214,25 @@ jobs:
       - name: '[backend] Bloquear destroy pela pipeline'
         if: env.TARGET == 'iac/remote-backend-stack' && inputs.destroy == true
         run: |
-          echo "::error::O bucket do state não é destruído pela pipeline (prevent_destroy). Destrua a main-stack primeiro e siga iac/remote-backend-stack/README.md."
+          echo "::error::O bucket do state não é destruído pela pipeline (prevent_destroy). Destrua main-stack e network-stack primeiro e siga iac/remote-backend-stack/README.md."
           exit 1
 
-      # ---------------- main-stack (state remoto no bucket, backend 'oci') ----------------
-      - name: '[main] Exigir o bucket do state'
-        if: env.TARGET == 'iac/main-stack' && steps.oci.outputs.bucket_exists != 'true'
+      # ------------- network-stack e main-stack (state remoto no bucket, backend 'oci') -------------
+      - name: '[stack] Exigir o bucket do state'
+        if: env.TARGET != 'iac/remote-backend-stack' && steps.oci.outputs.bucket_exists != 'true'
         run: |
           echo "::error::Bucket '$STATE_BUCKET' não existe. Rode antes: Run workflow > target_stack = iac/remote-backend-stack > action = apply."
           exit 1
 
-      - name: '[main] Gerar backend.hcl e init'
-        if: env.TARGET == 'iac/main-stack'
-        working-directory: iac/main-stack
+      - name: '[stack] Gerar backend.hcl e init'
+        if: env.TARGET != 'iac/remote-backend-stack'
+        working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail
           cat > backend.hcl <<EOF
           bucket           = "$STATE_BUCKET"
           namespace        = "${{ steps.oci.outputs.namespace }}"
-          key              = "main-stack/terraform.tfstate"
+          key              = "${TARGET#iac/}/terraform.tfstate"
           region           = "$TF_VAR_region"
           auth             = "APIKey"
           tenancy_ocid     = "$TF_VAR_tenancy_ocid"
@@ -243,57 +242,7 @@ jobs:
           EOF
           terraform init -backend-config=backend.hcl
 
-      # Migração única: versões antigas deste workflow guardavam o state como artefato do GitHub.
-      - name: '[main] Baixar state antigo (artefato), se houver'
-        if: env.TARGET == 'iac/main-stack'
-        uses: dawidd6/action-download-artifact@v6
-        continue-on-error: true
-        with:
-          name: oci-main-stack-tfstate
-          path: /tmp/legacy-state
-          search_artifacts: true
-          if_no_artifact_found: ignore
-
-      - name: '[main] Migrar state antigo para o bucket (apenas se o bucket estiver vazio)'
-        if: env.TARGET == 'iac/main-stack'
-        working-directory: iac/main-stack
-        run: |
-          set -euo pipefail
-          LEGACY=/tmp/legacy-state/terraform.tfstate
-          if [ ! -s "$LEGACY" ]; then echo "Sem state antigo para migrar."; exit 0; fi
-          if [ -n "$(terraform state list 2>/dev/null)" ]; then
-            echo "State remoto já tem recursos: migração ignorada."
-            exit 0
-          fi
-          if ! jq -e '.resources | length > 0' "$LEGACY" >/dev/null; then
-            echo "State antigo está vazio: nada a migrar."
-            exit 0
-          fi
-          echo "Migrando state antigo (artefato) para o bucket..."
-          terraform state push "$LEGACY"
-          terraform state list
-
       # ---------------- comandos comuns ----------------
-      - name: Definir escopo (all ou network)
-        if: env.TARGET == 'iac/main-stack' && inputs.scope == 'network'
-        run: |
-          set -euo pipefail
-          targets=(
-            oci_core_vcn.k8s_vcn
-            oci_core_internet_gateway.k8s_ig
-            oci_core_nat_gateway.k8s_nat_gw
-            oci_core_route_table.k8s_public_rt
-            oci_core_route_table.k8s_private_rt
-            oci_core_security_list.bastion_sl
-            oci_core_security_list.k8s_private_sl
-            oci_core_subnet.bastion_subnet
-            oci_core_subnet.k8s_private_subnet
-          )
-          args=""
-          for t in "${targets[@]}"; do args="$args -target=$t"; done
-          echo "TF_SCOPE_ARGS=$args" >> "$GITHUB_ENV"
-          echo "::notice::Escopo network: plan/apply limitados a ${#targets[@]} recursos de rede."
-
       - name: Terraform fmt e validate
         working-directory: ${{ env.TARGET }}
         run: |
@@ -303,33 +252,33 @@ jobs:
       - name: Terraform Plan
         if: github.event_name != 'workflow_dispatch' || (inputs.target_action == 'plan' && inputs.destroy != true)
         working-directory: ${{ env.TARGET }}
-        run: terraform plan -no-color ${TF_SCOPE_ARGS:-}
+        run: terraform plan -no-color
 
       - name: Terraform Apply
         if: github.event_name == 'workflow_dispatch' && inputs.target_action == 'apply' && inputs.destroy != true
         working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2086 # TF_SCOPE_ARGS precisa ser dividido em vários -target
-          terraform apply -auto-approve -no-color ${TF_SCOPE_ARGS:-}
+          terraform apply -auto-approve -no-color
           {
             echo "### Outputs de \`$TARGET\`"
             echo '```'
             terraform output -no-color
             echo '```'
-            if [ -n "${TF_SCOPE_ARGS:-}" ]; then
-              echo "### Próximos passos"
-              echo "Só a rede foi criada. Para criar Bastion, nós e agendamentos: Run workflow > iac/main-stack > apply > scope = all."
-            elif [ "$TARGET" = "iac/main-stack" ]; then
-              echo "### Próximos passos"
+            echo "### Próximos passos"
+            if [ "$TARGET" = "iac/remote-backend-stack" ]; then
+              echo "Bucket pronto. Agora: Run workflow > iac/network-stack > plan, depois apply."
+            elif [ "$TARGET" = "iac/network-stack" ]; then
+              echo "Rede pronta. Agora: Run workflow > iac/main-stack > plan, depois apply (Bastion, nós e agendamentos)."
+            else
               echo "1. Aguarde ~10 minutos: o Kubernetes está sendo instalado nas VMs pelo cloud-init."
               echo "2. Rode no seu computador o comando do output \`kubernetes_status_command\` (precisa da chave SSH privada que combina com o secret SSH_PUBLIC_KEY)."
               echo "3. Guia completo: \`docs/00-do-zero.md\`, passo 7."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Terraform Destroy (main-stack)
-        if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET == 'iac/main-stack'
+      - name: Terraform Destroy (network-stack ou main-stack)
+        if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET != 'iac/remote-backend-stack'
         working-directory: ${{ env.TARGET }}
         env:
           CONFIRM: ${{ inputs.confirm_destroy_path }}
