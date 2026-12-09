@@ -16,6 +16,9 @@ Saída em $GITHUB_OUTPUT (quando existir):
   ad=N                número (1, 2 ou 3) do primeiro AD com capacidade; 0 se nenhum
   available_ads=1,3   todos os ADs com capacidade
 
+Permissão necessária (docs/00-do-zero.md, passo 3.3):
+  Allow group 'Default'/'TerraformGroup' to manage compute-capacity-reports in tenancy
+
 Sempre termina com código 0: quem decide o que fazer é a pipeline.
 """
 import os
@@ -86,7 +89,9 @@ def main():
             results.append((index, ad, item.availability_status, item.available_count))
     except (oci.exceptions.ServiceError, oci.exceptions.ClientError, oci.exceptions.RequestException) as error:
         detail = f"{error.status} {error.code}" if isinstance(error, oci.exceptions.ServiceError) else type(error).__name__
-        print(f"::warning::Não foi possível consultar a capacidade ARM ({detail}). "
+        hint = (" Falta na política do grupo: manage compute-capacity-reports in tenancy (docs/00-do-zero.md, passo 3.3)."
+                if isinstance(error, oci.exceptions.ServiceError) and error.status in (401, 403, 404) else "")
+        print(f"::warning::Não foi possível consultar a capacidade ARM ({detail}).{hint} "
               "O apply segue com o rodízio de ADs a cada tentativa.")
         write_outputs(checked="false", ad=0, available_ads="")
         return 0

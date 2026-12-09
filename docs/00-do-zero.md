@@ -147,6 +147,7 @@ Allow group 'Default'/'TerraformGroup' to manage instance-family in tenancy
 Allow group 'Default'/'TerraformGroup' to manage volume-family in tenancy
 Allow group 'Default'/'TerraformGroup' to manage object-family in tenancy
 Allow group 'Default'/'TerraformGroup' to manage resource-schedule-family in tenancy
+Allow group 'Default'/'TerraformGroup' to manage compute-capacity-reports in tenancy
 Allow any-user to manage instance-family in tenancy where request.principal.type='resourceschedule'
 ```
 
@@ -155,7 +156,8 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 | Linha | Para quê |
 | :--- | :--- |
 | 1 a 6 | o grupo do Terraform cria rede, VMs, discos, bucket e agendamentos |
-| 7 | o **Resource Scheduler** (não um usuário) pode ligar/desligar VMs |
+| 7 | a pipeline consulta em qual AD há máquina ARM livre antes do `apply` (só leitura, sem custo; `compute-capacity-reports` não faz parte do `instance-family`) |
+| 8 | o **Resource Scheduler** (não um usuário) pode ligar/desligar VMs |
 
 `'Default'/` é o nome do domínio onde está o grupo.
 
@@ -423,7 +425,7 @@ O bucket do state não é apagado pela pipeline (proteção). Para remover tudo,
 | `OCI_PRIVATE_KEY não tem cabeçalho PEM` | o secret não tem as linhas `-----BEGIN` / `-----END` |
 | `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada, o `.pem` da API ou a chave **pública da API** (`-----BEGIN PUBLIC KEY-----`); use o conteúdo de `~/.ssh/oci_lab.pub` (`ssh-ed25519 ...`) |
 | `Bucket ... não existe` | rode antes a linha 1 do passo 6 |
-| `Out of host capacity` ou `Nenhum AD com capacidade ARM` | falta de máquina ARM (A1) livre naquela hora. Com `K8S_AD` vazia, a pipeline consulta antes a capacidade de cada AD (tabela **Capacidade ARM** no resumo da execução): se algum AD tem máquina livre, o `apply` usa esse AD; se nenhum tem, ela espera e consulta de novo sem rodar o Terraform (padrão: 12 vezes, a cada 2 min). A consulta não cria nada nem gera custo, e não considera os limites Always Free da conta. Se ela aparecer como indisponível no log (falta de permissão, por exemplo), a pipeline volta a girar entre os ADs a cada tentativa. Se ainda falhar: rode o `apply` mais tarde (ele cria só o que faltou), fixe um AD com a variable `K8S_AD` ou aumente `APPLY_MAX_ATTEMPTS`. O mais eficaz é o upgrade para **Pay As You Go** (veja a dica do passo 1) |
+| `Out of host capacity` ou `Nenhum AD com capacidade ARM` | falta de máquina ARM (A1) livre naquela hora. Com `K8S_AD` vazia, a pipeline consulta antes a capacidade de cada AD (tabela **Capacidade ARM** no resumo da execução): se algum AD tem máquina livre, o `apply` usa esse AD; se nenhum tem, ela espera e consulta de novo sem rodar o Terraform (padrão: 12 vezes, a cada 2 min). A consulta não cria nada nem gera custo, e não considera os limites Always Free da conta. Se o log mostrar `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)`, falta na política a linha `manage compute-capacity-reports` (passo 3.3); enquanto isso, a pipeline volta a girar entre os ADs a cada tentativa. Se ainda falhar: rode o `apply` mais tarde (ele cria só o que faltou), fixe um AD com a variable `K8S_AD` ou aumente `APPLY_MAX_ATTEMPTS`. O mais eficaz é o upgrade para **Pay As You Go** (veja a dica do passo 1) |
 | `Acima do Always Free` | alguém aumentou OCPU/RAM/workers além do gratuito |
 | `Permission denied (publickey)` no SSH | a chave privada usada não é par do `SSH_PUBLIC_KEY`, ou faltou o `ssh-add` |
 | Nó `NotReady` depois de 15 min | veja o log: `sudo cat /var/log/k8s-bootstrap.log` no nó |

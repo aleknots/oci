@@ -23,3 +23,6 @@ override.tf.json
 
 # Configuração do backend com credenciais (gerada localmente ou pela pipeline)
 backend.hcl
+
+# Python
+__pycache__/
