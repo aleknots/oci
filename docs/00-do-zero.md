@@ -282,7 +282,7 @@ No seu fork: **Settings** → **Secrets and variables** → **Actions** → aba 
 | `OCI_FINGERPRINT` | `fingerprint=` do passo 4 | sim |
 | `OCI_REGION` | `region=` do passo 4 | sim |
 | `OCI_PRIVATE_KEY` | conteúdo **inteiro** do `.pem`, incluindo as linhas `-----BEGIN PRIVATE KEY-----` e `-----END PRIVATE KEY-----` | sim |
-| `SSH_PUBLIC_KEY` | a linha do `cat ~/.ssh/oci_lab.pub` | sim |
+| `SSH_PUBLIC_KEY` | a linha do `cat ~/.ssh/oci_lab.pub` (formato `ssh-ed25519 AAAA...`). **Não** é a chave pública da API key do `svc_terraform` (`-----BEGIN PUBLIC KEY-----`): aquela autentica o Terraform na OCI; esta libera o seu SSH nas VMs | sim |
 | `OCI_COMPARTMENT_OCID` | OCID de um compartimento; se não criar, usa a raiz | não |
 
 Para copiar o `.pem` inteiro: abra no Bloco de Notas/VS Code, `Ctrl+A`, `Ctrl+C` e cole no secret.
@@ -304,17 +304,29 @@ Opcional, aba **Variables** (não são segredo):
 
 ## Passo 6: Rodar a pipeline
 
-No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. Rode **três vezes**, nesta ordem, esperando cada uma terminar (✅):
+No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. O formulário tem 5 campos:
 
-| # | target_stack | target_action | Tempo | O que acontece |
-| :-: | :--- | :--- | :-: | :--- |
-| 1 | `iac/remote-backend-stack` | `apply` | 1 min | cria o bucket que guarda o state do Terraform |
-| 2 | `iac/main-stack` | `plan` | 1 min | mostra o que será criado (cerca de 14 recursos); nada é criado |
-| 3 | `iac/main-stack` | `apply` | 3 min | cria rede, Bastion, 2 nós e agendamentos |
+| Campo | Para quê |
+| :--- | :--- |
+| **Stack (pasta) a executar** (`target_stack`) | `iac/remote-backend-stack` (bucket do state) ou `iac/main-stack` (rede, VMs, Kubernetes) |
+| **Ação** (`target_action`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
+| **Escopo** (`scope`) | **só vale para a `iac/main-stack`**: `network` = só a rede; `all` = tudo. Na `remote-backend-stack` é ignorado (deixe `all`) |
+| **Destroy** | só para apagar a `main-stack` (veja "Dia a dia") |
+| **confirm_destroy_path** | deixe vazio, exceto no destroy |
 
-**Quer criar só a rede primeiro?** Nas linhas 2 e 3, escolha **scope = `network`**: o plan/apply fica limitado à VCN, gateways, rotas, security lists e sub-redes. Depois rode de novo `iac/main-stack` + `apply` com **scope = `all`** para criar o Bastion, os nós e os agendamentos.
+Rode nesta ordem, **um de cada vez**, esperando cada execução terminar (✅). Recomendado: criar a rede primeiro e conferir, depois o resto.
 
-Ao final do passo 3, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
+| # | Stack | Ação | Escopo | Tempo | O que acontece |
+| :-: | :--- | :--- | :--- | :-: | :--- |
+| 1 | `iac/remote-backend-stack` | `apply` | `all` (ignorado) | 1 min | cria o bucket que guarda o state do Terraform |
+| 2 | `iac/main-stack` | `plan` | `network` | 1 min | mostra os 9 recursos de rede; nada é criado |
+| 3 | `iac/main-stack` | `apply` | `network` | 1 min | **cria a rede**: VCN, gateways, rotas, security lists e sub-redes |
+| 4 | `iac/main-stack` | `plan` | `all` | 1 min | mostra o que falta (Bastion, 2 nós, agendamentos); nada é criado |
+| 5 | `iac/main-stack` | `apply` | `all` | 3 min | cria Bastion, 2 nós e agendamentos (a rede já existe e não muda) |
+
+Com pressa? Pule as linhas 2 e 3 e rode direto 4 e 5 com `all`: cria tudo de uma vez.
+
+Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 
 Depois disso, todo `git push` que altere `iac/**` roda só um **plan** (nunca cria nada sozinho).
 
@@ -393,7 +405,7 @@ O bucket do state não é apagado pela pipeline (proteção). Para remover tudo,
 | `401 NotAuthenticated` / `Falha ao autenticar na OCI` | `OCI_USER_OCID`, `OCI_FINGERPRINT` e `OCI_PRIVATE_KEY` não são da mesma API key, ou região errada. Refaça o passo 4 e atualize os 3 secrets |
 | `404 NotAuthorizedOrNotFound` | política do passo 3.3 ausente, com erro de digitação ou criada fora do compartimento raiz; ou o usuário não está no `TerraformGroup` |
 | `OCI_PRIVATE_KEY não tem cabeçalho PEM` | o secret não tem as linhas `-----BEGIN` / `-----END` |
-| `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada ou o `.pem` da API; use o conteúdo do `.pub` |
+| `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada, o `.pem` da API ou a chave **pública da API** (`-----BEGIN PUBLIC KEY-----`); use o conteúdo de `~/.ssh/oci_lab.pub` (`ssh-ed25519 ...`) |
 | `Bucket ... não existe` | rode antes a linha 1 do passo 6 |
 | `Out of host capacity` | sem ARM livre na região agora; rode o `apply` de novo mais tarde (ele continua de onde parou) |
 | `Acima do Always Free` | alguém aumentou OCPU/RAM/workers além do gratuito |

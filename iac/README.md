@@ -22,7 +22,7 @@ A main-stack guarda o state no bucket. Esse bucket precisa existir **antes**, e 
 
 | # | target_stack | target_action | scope | O que faz |
 | :-: | :--- | :--- | :--- | :--- |
-| 1 | `iac/remote-backend-stack` | `apply` | — | cria o bucket do state |
+| 1 | `iac/remote-backend-stack` | `apply` | `all` (ignorado) | cria o bucket do state |
 | 2 | `iac/main-stack` | `plan` | `network` ou `all` | mostra o que será criado; nada muda |
 | 3 | `iac/main-stack` | `apply` | `network` ou `all` | cria a rede (`network`) ou tudo (`all`) |
 

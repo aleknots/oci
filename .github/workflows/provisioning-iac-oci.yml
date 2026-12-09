@@ -37,7 +37,7 @@ on:
           - 'plan'
           - 'apply'
       scope:
-        description: 'Escopo do plan/apply na main-stack (network = só VCN, gateways, rotas, security lists e sub-redes)'
+        description: 'Escopo (só iac/main-stack; ignorado no backend): network = só a rede, all = tudo'
         required: true
         default: 'all'
         type: choice
