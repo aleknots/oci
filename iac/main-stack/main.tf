@@ -116,7 +116,7 @@ resource "oci_core_instance" "srv_bst_01" {
 
     precondition {
       condition     = local.network_ready
-      error_message = "A rede ainda não existe (outputs da network-stack vazios). Rode antes: Run workflow > stack = iac/network-stack > acao = apply."
+      error_message = "A rede ainda não existe (outputs da network-stack vazios). Rode antes: Run workflow > stack = iac/network-stack > action = apply."
     }
     precondition {
       condition     = length(data.oci_core_images.srv_bst_image.images) > 0

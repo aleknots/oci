@@ -309,9 +309,9 @@ No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run 
 | Campo | Para quê |
 | :--- | :--- |
 | **Stack (pasta) a executar** (`stack`) | `iac/remote-backend-stack` (bucket do state), `iac/network-stack` (rede) ou `iac/main-stack` (VMs, Kubernetes, agendamentos) |
-| **Ação** (`acao`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
+| **Action** (`action`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
 | **Destroy** | apaga a `main-stack` ou a `network-stack` (veja "Dia a dia") |
-| **confirmar** | deixe vazio, exceto no destroy |
+| **confirm** | deixe vazio, exceto no destroy |
 
 Cada stack tem o próprio state: a rede fica separada das VMs, e apagar/recriar o cluster não encosta nela. Rode nesta ordem, **um de cada vez**, esperando cada execução terminar (✅):
 
@@ -386,7 +386,7 @@ KUBECONFIG=~/.kube/oci-lab.yaml kubectl get nodes
 | :--- | :--- |
 | Mudar horário de liga/desliga | edite `scheduler_start_cron` / `scheduler_stop_cron` em `iac/main-stack/variables.tf`, push, e rode `main-stack` + `apply` |
 | Ligar fora do horário | Console → Compute → Instances → Start (ou espere o agendamento) |
-| Apagar o cluster (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy**, digite `iac/main-stack` em *confirmar* |
+| Apagar o cluster (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy**, digite `iac/main-stack` em *confirm* |
 | Apagar também a rede | depois do anterior: `iac/network-stack`, marque **destroy**, digite `iac/network-stack` |
 | Recriar o cluster do zero | destroy da `main-stack` e depois `main-stack` + `apply` (a rede continua) |
 

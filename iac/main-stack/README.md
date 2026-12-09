@@ -67,7 +67,7 @@ Só pela pipeline, depois da `remote-backend-stack` e da `network-stack`: [guia 
 
 **Run workflow** → `stack = iac/main-stack` → `plan` (confira) → `apply`. Sem a rede aplicada, o plan para com a mensagem "A rede ainda não existe".
 
-Destroy: marque **destroy** e digite `iac/main-stack` em *confirmar*. A rede continua; para apagá-la, destrua depois a `network-stack`.
+Destroy: marque **destroy** e digite `iac/main-stack` em *confirm*. A rede continua; para apagá-la, destrua depois a `network-stack`.
 
 ## Outputs
 
