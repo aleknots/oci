@@ -72,7 +72,41 @@ variable "os_version" {
   default     = "9"
 }
 
-# Kubernetes instalado automaticamente via cloud-init (kubeadm + containerd + Flannel)
+# Kubernetes instalado automaticamente via cloud-init
+variable "cluster_mode" {
+  type        = string
+  description = "kind = 1 VM com Docker e um cluster kind (1 control plane + kind_worker_count workers em containers); kubeadm = um nó Kubernetes por VM (srv-k8s-01 + worker_count VMs)."
+  default     = "kind"
+
+  validation {
+    condition     = contains(["kind", "kubeadm"], var.cluster_mode)
+    error_message = "cluster_mode deve ser kind ou kubeadm."
+  }
+}
+
+variable "kind_worker_count" {
+  type        = number
+  description = "Modo kind: quantidade de workers (containers) no cluster kind, todos na mesma VM."
+  default     = 2
+
+  validation {
+    condition     = var.kind_worker_count >= 0 && var.kind_worker_count <= 5
+    error_message = "kind_worker_count deve estar entre 0 e 5 (todos dividem as 2 OCPUs da VM)."
+  }
+}
+
+variable "kind_version" {
+  type        = string
+  description = "Modo kind: versão do kind (https://github.com/kubernetes-sigs/kind/releases)."
+  default     = "v0.33.0"
+}
+
+variable "kind_node_image" {
+  type        = string
+  description = "Modo kind: imagem dos nós (ex.: kindest/node:v1.36.0). Vazio = imagem padrão da versão do kind."
+  default     = ""
+}
+
 variable "install_kubernetes" {
   type        = bool
   description = "Instala e inicializa o Kubernetes nos nós na criação das VMs. Com false, as VMs sobem limpas."
@@ -81,7 +115,7 @@ variable "install_kubernetes" {
 
 variable "kubernetes_version" {
   type        = string
-  description = "Versão MENOR do Kubernetes (repositório pkgs.k8s.io), ex.: 1.37"
+  description = "Modo kubeadm: versão MENOR do Kubernetes (repositório pkgs.k8s.io), ex.: 1.37"
   default     = "1.37"
 
   validation {
@@ -106,8 +140,8 @@ variable "bastion_shape" {
 # ------------------------------------------------------------------------------
 # Cluster Kubernetes (ARM Ampere A1)
 # Limite ATUAL do Always Free para Ampere A1: 2 OCPUs e 12 GB no total, em até 2 instâncias
-# (1.500 OCPU-horas e 9.000 GB-horas por mês). Os padrões abaixo cabem nesse limite:
-#   srv-k8s-01 (control plane) 1 OCPU / 6 GB + srv-k8s-02 (worker) 1 OCPU / 6 GB
+# (1.500 OCPU-horas e 9.000 GB-horas por mês). Padrão: 1 VM com tudo, srv-k8s-01 2 OCPUs / 12 GB.
+# Modo kubeadm com 2 VMs: master 1/6 + worker_count = 1 com 1/6.
 # Fonte: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
 # ------------------------------------------------------------------------------
 variable "instance_shape" {
@@ -118,20 +152,20 @@ variable "instance_shape" {
 
 variable "master_ocpus" {
   type        = number
-  description = "OCPUs para o Nó Master (Control Plane)"
-  default     = 1
+  description = "OCPUs da VM srv-k8s-01 (no modo kind, roda o cluster inteiro)"
+  default     = 2
 }
 
 variable "master_memory_in_gbs" {
   type        = number
-  description = "Memória RAM em GB para o Nó Master"
-  default     = 6
+  description = "Memória RAM em GB da VM srv-k8s-01"
+  default     = 12
 }
 
 variable "worker_count" {
   type        = number
-  description = "Quantidade de Nós Workers"
-  default     = 1
+  description = "Modo kubeadm: quantidade de VMs worker (no modo kind deve ser 0)"
+  default     = 0
 
   validation {
     condition     = var.worker_count >= 0 && var.worker_count <= 8

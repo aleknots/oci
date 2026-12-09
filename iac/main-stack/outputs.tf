@@ -31,9 +31,14 @@ output "ssh_workers_via_bastion" {
   ]
 }
 
+output "cluster_mode" {
+  description = "Como o Kubernetes roda: kind (cluster em containers dentro de srv-k8s-01) ou kubeadm (um nó por VM)"
+  value       = var.cluster_mode == "kind" ? "kind: 1 control plane + ${var.kind_worker_count} worker(s) em containers dentro de srv-k8s-01" : "kubeadm: srv-k8s-01 + ${var.worker_count} worker(s) em VMs"
+}
+
 output "kubeadm_init_command" {
   description = "Command to initialize the cluster on the Master Node (srv-k8s-01)"
-  value       = var.install_kubernetes ? "Já executado automaticamente pelo cloud-init (veja kubernetes_status_command)" : "sudo kubeadm init --apiserver-advertise-address=10.0.2.11 --pod-network-cidr=${var.pod_network_cidr}"
+  value       = var.install_kubernetes ? "Já executado automaticamente pelo cloud-init (veja kubernetes_status_command)" : (var.cluster_mode == "kind" ? "kind create cluster (instale Docker e kind antes)" : "sudo kubeadm init --apiserver-advertise-address=10.0.2.11 --pod-network-cidr=${var.pod_network_cidr}")
 }
 
 output "resource_scheduler_start_schedule_id" {
@@ -64,5 +69,6 @@ output "kubernetes_status_command" {
 
 output "kubectl_tunnel_command" {
   description = "Túnel para usar kubectl no seu computador (deixe aberto e use o kubeconfig copiado do master)"
-  value       = "ssh -N -L 6443:${local.master_ip}:6443 opc@${oci_core_instance.srv_bst_01.public_ip}"
+  # kind: a API escuta em 127.0.0.1:6443 de srv-k8s-01 (túnel até o próprio nó); kubeadm: direto no IP do master
+  value = var.cluster_mode == "kind" ? "ssh -N -L 6443:127.0.0.1:6443 -J opc@${oci_core_instance.srv_bst_01.public_ip} opc@${local.master_ip}" : "ssh -N -L 6443:${local.master_ip}:6443 opc@${oci_core_instance.srv_bst_01.public_ip}"
 }

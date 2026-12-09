@@ -4,7 +4,7 @@
 iac/
 ├── remote-backend-stack/  # Stack 1: bucket de Object Storage do state remoto (rodar primeiro)
 ├── network-stack/         # Stack 2: VCN, gateways, rotas, security lists, sub-redes
-├── main-stack/            # Stack 3: Bastion + 2 nós K8s ARM + Kubernetes + agendamentos (usa a rede da stack 2)
+├── main-stack/            # Stack 3: Bastion + VM ARM com cluster kind + agendamentos (usa a rede da stack 2)
 └── scripts/destroy-all.sh # limpeza de emergência (fora do fluxo normal; veja "Limpeza")
 ```
 
@@ -29,8 +29,8 @@ As duas últimas usam o backend nativo `oci` do Terraform (1.12+), com state no 
 | 1 | `iac/remote-backend-stack` | `apply` | cria o bucket do state |
 | 2 | `iac/network-stack` | `plan` | mostra os 9 recursos de rede; nada muda |
 | 3 | `iac/network-stack` | `apply` | cria a rede |
-| 4 | `iac/main-stack` | `plan` | mostra Bastion, nós e agendamentos; nada muda |
-| 5 | `iac/main-stack` | `apply` | cria Bastion, 2 nós e agendamentos |
+| 4 | `iac/main-stack` | `plan` | mostra Bastion, a VM do cluster e os agendamentos; nada muda |
+| 5 | `iac/main-stack` | `apply` | cria Bastion, a VM do cluster e os agendamentos |
 
 Push/PR em `iac/**` roda só o `plan` da network-stack e da main-stack.
 

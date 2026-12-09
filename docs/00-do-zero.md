@@ -1,6 +1,6 @@
 # Do zero ao cluster Kubernetes na OCI (Always Free)
 
-Este guia leva você de **nenhuma conta** até um **cluster Kubernetes de 2 nós rodando na Oracle Cloud**, sem instalar Terraform no seu computador: tudo roda no GitHub Actions. Você só precisa de um navegador e de um terminal com `ssh` (Linux, macOS, WSL ou PowerShell do Windows).
+Este guia leva você de **nenhuma conta** até um **cluster Kubernetes (1 master + 2 workers) rodando na Oracle Cloud**, sem instalar Terraform no seu computador: tudo roda no GitHub Actions. Você só precisa de um navegador e de um terminal com `ssh` (Linux, macOS, WSL ou PowerShell do Windows).
 
 Tempo estimado: 40 minutos na primeira vez.
 
@@ -23,8 +23,10 @@ Internet ──► srv-bst-01 (Bastion, IP público, SSH)
                  │ ProxyJump
                  ▼
         ┌── sub-rede privada 10.0.2.0/24 (sem IP público) ──┐
-        │ srv-k8s-01  control plane   1 OCPU ARM / 6 GB     │
-        │ srv-k8s-02  worker          1 OCPU ARM / 6 GB     │
+        │ srv-k8s-01  2 OCPUs ARM / 12 GB, Docker + kind    │
+        │   ├─ lab-control-plane   (master, container)      │
+        │   ├─ lab-worker          (worker, container)      │
+        │   └─ lab-worker2         (worker, container)      │
         └──────────────── saída via NAT Gateway ────────────┘
 ```
 
@@ -32,10 +34,12 @@ Internet ──► srv-bst-01 (Bastion, IP público, SSH)
 | :--- | :--- | :--- |
 | Ampere A1 (ARM) | 2 OCPUs e 12 GB no total | 2 OCPUs e 12 GB |
 | AMD E2.1.Micro | até 2 VMs | 1 (Bastion) |
-| Block Volume | 200 GB | 150 GB (3 × 50 GB) |
+| Block Volume | 200 GB | 100 GB (2 × 50 GB) |
 | Object Storage | 20 GB | poucos KB (state do Terraform) |
 
 **Custo: R$ 0,00**, desde que você não mude os tamanhos. O projeto tem uma trava (`enforce_always_free`) que faz a pipeline falhar antes de criar qualquer coisa acima do gratuito. Fonte dos limites: [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+
+Os nós do Kubernetes são containers do [kind](https://kind.sigs.k8s.io/) dentro de uma VM só: assim o lab tem master e workers (e dá para simular node groups e autoscaling) sem passar do limite ARM gratuito. Prefere um nó por VM, instalado com kubeadm? Veja `cluster_mode` em [iac/main-stack/README.md](../iac/main-stack/README.md#dois-modos-cluster_mode).
 
 As VMs ligam às 08:30 e desligam às 18:30 (horário de Brasília) automaticamente.
 
@@ -323,8 +327,8 @@ Cada stack tem o próprio state: a rede fica separada das VMs, e apagar/recriar 
 | 1 | `iac/remote-backend-stack` | `apply` | 1 min | cria o bucket que guarda o state do Terraform |
 | 2 | `iac/network-stack` | `plan` | 1 min | mostra os 9 recursos de rede; nada é criado |
 | 3 | `iac/network-stack` | `apply` | 1 min | **cria a rede**: VCN, gateways, rotas, security lists e sub-redes |
-| 4 | `iac/main-stack` | `plan` | 1 min | mostra Bastion, 2 nós e agendamentos; nada é criado |
-| 5 | `iac/main-stack` | `apply` | 3 min | cria Bastion, 2 nós e agendamentos na rede do passo 3 |
+| 4 | `iac/main-stack` | `plan` | 1 min | mostra Bastion, a VM do cluster e os agendamentos; nada é criado |
+| 5 | `iac/main-stack` | `apply` | 3 min | cria Bastion, a VM do cluster e os agendamentos na rede do passo 3 |
 
 Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 
@@ -334,7 +338,7 @@ Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network
 
 ## Passo 7: Entrar no cluster
 
-O Kubernetes é instalado **sozinho** nas VMs logo após o passo 6 (kubeadm + containerd + Flannel). Leva cerca de **10 minutos**.
+O cluster é criado **sozinho** na VM `srv-k8s-01` logo após o passo 6 (Docker + kind + kubectl + helm). Leva cerca de **10 minutos**.
 
 ### 7.1 Acompanhar e testar
 
@@ -348,38 +352,48 @@ eval "$(ssh-agent -s)" && ssh-add ~/.ssh/oci_lab
 ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'sudo tail -n 20 /var/log/k8s-bootstrap.log; kubectl get nodes -o wide'
 ```
 
-Pronto quando os dois nós aparecem `Ready`:
+Pronto quando os três nós aparecem `Ready`:
 
 ```text
-NAME         STATUS   ROLES           AGE   VERSION
-srv-k8s-01   Ready    control-plane   9m    v1.37.x
-srv-k8s-02   Ready    <none>          7m    v1.37.x
+NAME                STATUS   ROLES           AGE   VERSION
+lab-control-plane   Ready    control-plane   5m    v1.3x.x
+lab-worker          Ready    <none>          5m    v1.3x.x
+lab-worker2         Ready    <none>          5m    v1.3x.x
 ```
+
+Cada "nó" é um container Docker dentro de `srv-k8s-01` (`docker ps` mostra os três). Os workers têm o label `node-group=apps`.
 
 > **Windows (PowerShell):** o `ssh-agent` é um serviço. Rode uma vez como administrador `Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent`, depois `ssh-add $HOME\.ssh\oci_lab`.
 
-### 7.2 Usar o kubectl direto no control plane
+> **Rede corporativa:** se o SSH ficar parado sem resposta, a sua rede pode bloquear a porta 22. Use outra rede, o Cloud Shell do console da OCI ou um túnel pelo proxy da empresa (`ProxyCommand` no `~/.ssh/config`), se a política permitir.
+
+### 7.2 Usar o kubectl direto na VM
 
 ```bash
 ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11
-kubectl get pods -A
+kubectl get nodes --show-labels
 kubectl create deployment hello --image=nginx --replicas=2
 kubectl get pods -o wide
 ```
 
 ### 7.3 Usar o kubectl (ou Freelens) no seu computador
 
-```bash
-# 1. copie o kubeconfig e aponte para o túnel local
-ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'cat ~/.kube/config' > ~/.kube/oci-lab.yaml
-sed -i 's#https://10.0.2.11:6443#https://127.0.0.1:6443#' ~/.kube/oci-lab.yaml   # no PowerShell: abra o arquivo e troque o endereço à mão
+A API do kind escuta em `127.0.0.1:6443` **dentro** de `srv-k8s-01`. O túnel leva essa porta até o seu computador:
 
-# 2. abra o túnel em um terminal e deixe aberto
-ssh -N -L 6443:10.0.2.11:6443 opc@<IP_DO_BASTION>
+```bash
+# 1. copie o kubeconfig (ele já aponta para https://127.0.0.1:6443)
+ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'cat ~/.kube/config' > ~/.kube/oci-lab.yaml
+
+# 2. abra o túnel em um terminal e deixe aberto (output kubectl_tunnel_command)
+ssh -N -L 6443:127.0.0.1:6443 -J opc@<IP_DO_BASTION> opc@10.0.2.11
 
 # 3. em outro terminal
 KUBECONFIG=~/.kube/oci-lab.yaml kubectl get nodes
 ```
+
+### 7.4 Próximo passo: autoscaling
+
+KEDA (escala pods) e Karpenter simulado com KWOK (escala nós): [docs/01-keda-karpenter.md](01-keda-karpenter.md).
 
 ---
 

@@ -134,7 +134,8 @@ resource "oci_core_instance" "srv_bst_01" {
 }
 
 # ------------------------------------------------------------------------------
-# 2. CONTROL PLANE (srv-k8s-01: ARM64, padrão 1 OCPU / 6 GB, sub-rede privada)
+# 2. srv-k8s-01 (ARM64, padrão 2 OCPUs / 12 GB, sub-rede privada)
+#    kind: roda o cluster inteiro em containers | kubeadm: control plane
 # ------------------------------------------------------------------------------
 resource "oci_core_instance" "srv_k8s_01" {
   availability_domain = local.k8s_ad
@@ -168,12 +169,19 @@ resource "oci_core_instance" "srv_k8s_01" {
   metadata = merge(
     { ssh_authorized_keys = local.ssh_public_key },
     var.install_kubernetes ? {
-      user_data = base64encode(templatefile("${path.module}/templates/k8s-node.sh.tftpl", {
-        role               = "master"
-        kubernetes_version = var.kubernetes_version
-        master_ip          = local.master_ip
-        kubeadm_token      = local.kubeadm_token
-        pod_network_cidr   = var.pod_network_cidr
+      user_data = base64encode(var.cluster_mode == "kind"
+        ? templatefile("${path.module}/templates/kind-node.sh.tftpl", {
+          kind_version = var.kind_version
+          cluster_name = "lab"
+          worker_count = var.kind_worker_count
+          node_image   = var.kind_node_image
+        })
+        : templatefile("${path.module}/templates/k8s-node.sh.tftpl", {
+          role               = "master"
+          kubernetes_version = var.kubernetes_version
+          master_ip          = local.master_ip
+          kubeadm_token      = local.kubeadm_token
+          pod_network_cidr   = var.pod_network_cidr
       }))
     } : {}
   )
@@ -189,6 +197,10 @@ resource "oci_core_instance" "srv_k8s_01" {
       error_message = "Acima do Always Free para Ampere A1 (máx. 2 instâncias, 2 OCPUs e 12 GB no total). Pedido: ${local.a1_instance_count} instâncias, ${local.a1_total_ocpus} OCPUs, ${local.a1_total_memory} GB. Reduza master/worker ou defina enforce_always_free = false (o excedente será COBRADO)."
     }
     precondition {
+      condition     = var.cluster_mode == "kubeadm" || var.worker_count == 0
+      error_message = "No modo kind os workers são containers dentro de srv-k8s-01 (kind_worker_count); deixe worker_count = 0 ou use cluster_mode = \"kubeadm\"."
+    }
+    precondition {
       condition     = !var.enforce_always_free || local.total_boot_gbs <= 200
       error_message = "Os boot volumes somam ${local.total_boot_gbs} GB; o Always Free cobre 200 GB de block storage no total."
     }
@@ -200,7 +212,7 @@ resource "oci_core_instance" "srv_k8s_01" {
 }
 
 # ------------------------------------------------------------------------------
-# 3. WORKERS (srv-k8s-02...: ARM64, padrão 1 worker de 1 OCPU / 6 GB, sub-rede privada)
+# 3. WORKERS EM VMs (só modo kubeadm; srv-k8s-02...: ARM64, sub-rede privada)
 # ------------------------------------------------------------------------------
 resource "oci_core_instance" "srv_k8s_worker" {
   count               = var.worker_count

@@ -2,11 +2,11 @@
 
 ![Terraform](https://img.shields.io/badge/Terraform-1.17-844FBA?logo=terraform&logoColor=white)
 ![OCI Provider](https://img.shields.io/badge/oracle%2Foci-~%3E%209.11-F80000)
-![Kubernetes](https://img.shields.io/badge/Kubernetes-1.37%20(kubeadm)-326CE5?logo=kubernetes&logoColor=white)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-kind%20%7C%20kubeadm-326CE5?logo=kubernetes&logoColor=white)
 ![Oracle Cloud](https://img.shields.io/badge/Oracle%20Cloud-Always%20Free-F80000?logo=oracle&logoColor=white)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT-green.svg)
 
-Faça **fork**, cadastre **7 secrets** e rode a pipeline: em cerca de 15 minutos você tem um **cluster Kubernetes de 2 nós** numa rede privada da Oracle Cloud, com Bastion, state remoto com trava e VMs que ligam e desligam sozinhas. **Custo zero** dentro do Always Free.
+Faça **fork**, cadastre **7 secrets** e rode a pipeline: em cerca de 15 minutos você tem um **cluster Kubernetes com 1 master e 2 workers** numa rede privada da Oracle Cloud, com Bastion, state remoto com trava e VMs que ligam e desligam sozinhas. **Custo zero** dentro do Always Free.
 
 👉 **Comece aqui: [docs/00-do-zero.md](docs/00-do-zero.md)** (passo a passo para quem nunca usou OCI).
 
@@ -17,11 +17,14 @@ Faça **fork**, cadastre **7 secrets** e rode a pipeline: em cerca de 15 minutos
 ```mermaid
 flowchart LR
     GH[GitHub Actions] -->|1. apply| RB[(Bucket do state<br/>remote-backend-stack)]
-    GH -->|2. plan / 3. apply| MS[main-stack]
+    GH -->|2. apply| NS[network-stack]
+    GH -->|3. plan / apply| MS[main-stack]
+    NS -. state + lock .-> RB
     MS -. state + lock .-> RB
-    MS --> VCN[VCN 10.0.0.0/16]
+    NS --> VCN[VCN lab-vcn 10.0.0.0/16]
+    MS -->|VMs| VCN
     VCN --> PUB[Sub-rede pública<br/>srv-bst-01 Bastion]
-    VCN --> PRIV[Sub-rede privada<br/>srv-k8s-01 control plane<br/>srv-k8s-02 worker]
+    VCN --> PRIV[Sub-rede privada<br/>srv-k8s-01: kind<br/>1 master + 2 workers]
     PRIV -->|saída| NAT[NAT Gateway]
     YOU[Você] -->|SSH| PUB
     PUB -->|ProxyJump| PRIV
@@ -30,13 +33,13 @@ flowchart LR
 | VM | Função | Shape | Recursos | IP |
 | :--- | :--- | :--- | :--- | :--- |
 | `srv-bst-01` | Bastion (única porta aberta: SSH) | `VM.Standard.E2.1.Micro` | 1/8 OCPU, 1 GB | público + `10.0.1.5` |
-| `srv-k8s-01` | Control plane | `VM.Standard.A1.Flex` (ARM) | 1 OCPU, 6 GB | `10.0.2.11` |
-| `srv-k8s-02` | Worker | `VM.Standard.A1.Flex` (ARM) | 1 OCPU, 6 GB | `10.0.2.12` |
+| `srv-k8s-01` | Cluster kind: `lab-control-plane` + `lab-worker` + `lab-worker2` (containers) | `VM.Standard.A1.Flex` (ARM) | 2 OCPUs, 12 GB | `10.0.2.11` |
 
-- **Kubernetes instalado automaticamente** por cloud-init: containerd, kubeadm, Flannel.
+- **Kubernetes instalado automaticamente** por cloud-init: Docker + [kind](https://kind.sigs.k8s.io/) com master e workers numa VM só (ou, com `cluster_mode = "kubeadm"`, um nó por VM).
+- **Autoscaling para estudar**: KEDA (pods) e Karpenter simulado com KWOK (nós): [docs/01-keda-karpenter.md](docs/01-keda-karpenter.md).
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
-- **AD escolhido sozinho** conforme o shape disponível em cada região.
+- **AD escolhido sozinho** conforme o shape disponível, com retry automático quando falta capacidade ARM.
 - **State no Object Storage** com versionamento e lock (backend nativo `oci` do Terraform).
 
 ---
