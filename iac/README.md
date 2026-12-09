@@ -5,7 +5,9 @@ iac/
 ├── remote-backend-stack/  # Stack 1: bucket de Object Storage do state remoto (rodar primeiro)
 ├── network-stack/         # Stack 2: VCN, gateways, rotas, security lists, sub-redes
 ├── main-stack/            # Stack 3: Bastion + VM ARM com cluster kind + agendamentos (usa a rede da stack 2)
-└── scripts/destroy-all.sh # limpeza de emergência (fora do fluxo normal; veja "Limpeza")
+└── scripts/
+    ├── check-arm-capacity.py # usado pela pipeline: há máquina ARM livre em algum AD?
+    └── destroy-all.sh        # limpeza de emergência (fora do fluxo normal; veja "Limpeza")
 ```
 
 **Tudo roda pelo GitHub Actions.** Criar, alterar e destruir é sempre pelo workflow *Terraform OCI (Plan, Apply, Destroy)*; não há passo que exija Terraform instalado no seu computador. Credenciais ficam só nos secrets do repositório.

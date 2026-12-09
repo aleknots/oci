@@ -72,7 +72,8 @@ env:
   TF_VAR_ssh_public_key_path: /home/runner/.oci/ssh_public_key.pub
   TF_VAR_bucket_name: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
   TF_VAR_bastion_allowed_cidr: ${{ vars.BASTION_ALLOWED_CIDR || '0.0.0.0/0' }}
-  # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático com rodízio a cada tentativa do apply
+  # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático. No automático, antes de cada tentativa do apply
+  # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
   TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
   # Retry do apply quando a OCI responde "Out of host capacity" (falta de máquina ARM no AD)
   APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
@@ -205,6 +206,10 @@ jobs:
           print(f"namespace={ns} bucket={bucket} existe={exists}")
           PY
 
+      - name: '[main] Capacidade ARM por AD'
+        if: env.TARGET == 'iac/main-stack' && inputs.destroy != true
+        run: python iac/scripts/check-arm-capacity.py
+
       # ---------------- remote-backend-stack (state local, bucket importado se já existir) ----------------
       - name: '[backend] Init e import do bucket existente'
         if: env.TARGET == 'iac/remote-backend-stack'
@@ -267,11 +272,35 @@ jobs:
           set -euo pipefail
           # Retry só para falta de capacidade da OCI; qualquer outro erro falha na hora.
           # O que já foi criado fica no state: cada nova tentativa cria só o que faltou.
+          # main-stack com AD automático: antes de cada tentativa, consulta a capacidade ARM.
+          #   - há AD livre: o apply usa esse AD;
+          #   - nenhum AD livre: espera e consulta de novo, sem rodar o terraform;
+          #   - consulta indisponível (ex.: falta permissão): rodízio de AD a cada tentativa.
+          auto_ad=false
+          if [ "$TARGET" = "iac/main-stack" ] && [ "$TF_VAR_k8s_availability_domain" = "0" ]; then auto_ad=true; fi
           attempt=1
           while true; do
-            echo "::group::terraform apply (tentativa $attempt de $APPLY_MAX_ATTEMPTS)"
+            ad="$TF_VAR_k8s_availability_domain"
+            if [ "$auto_ad" = "true" ]; then
+              : > /tmp/capacity.out
+              GITHUB_OUTPUT=/tmp/capacity.out GITHUB_STEP_SUMMARY='' python "$GITHUB_WORKSPACE/iac/scripts/check-arm-capacity.py"
+              checked=$(sed -n 's/^checked=//p' /tmp/capacity.out)
+              free_ad=$(sed -n 's/^ad=//p' /tmp/capacity.out)
+              if [ "$checked" = "true" ] && [ "$free_ad" = "0" ]; then
+                if [ "$attempt" -ge "$APPLY_MAX_ATTEMPTS" ]; then
+                  echo "::error::Nenhum AD com capacidade ARM após $attempt consultas. Rode de novo mais tarde ou veja docs/00-do-zero.md (Problemas comuns)."
+                  exit 1
+                fi
+                echo "::warning::Nenhum AD com capacidade ARM (consulta $attempt de $APPLY_MAX_ATTEMPTS). Nova consulta em ${APPLY_RETRY_WAIT}s, sem rodar o terraform."
+                attempt=$((attempt + 1))
+                sleep "$APPLY_RETRY_WAIT"
+                continue
+              fi
+              [ "$checked" = "true" ] && ad="$free_ad"
+            fi
+            echo "::group::terraform apply (tentativa $attempt de $APPLY_MAX_ATTEMPTS, AD ${ad/#0/automático})"
             set +e
-            TF_VAR_k8s_ad_offset=$((attempt - 1)) terraform apply -auto-approve -no-color 2>&1 | tee /tmp/apply.log
+            TF_VAR_k8s_availability_domain="$ad" TF_VAR_k8s_ad_offset=$((attempt - 1)) terraform apply -auto-approve -no-color 2>&1 | tee /tmp/apply.log
             rc=${PIPESTATUS[0]}
             set -e
             echo "::endgroup::"
@@ -284,7 +313,7 @@ jobs:
               echo "::error::Sem capacidade ARM na OCI após $attempt tentativas. Rode de novo mais tarde, fixe outro AD (variable K8S_AD = 1, 2 ou 3) ou veja docs/00-do-zero.md (Problemas comuns)."
               exit "$rc"
             fi
-            echo "::warning::Out of host capacity (tentativa $attempt). Nova tentativa em ${APPLY_RETRY_WAIT}s$([ "$TF_VAR_k8s_availability_domain" = "0" ] && echo ', no próximo AD')."
+            echo "::warning::Out of host capacity (tentativa $attempt). Nova tentativa em ${APPLY_RETRY_WAIT}s$([ "$auto_ad" = "true" ] && echo ', com nova consulta de capacidade')."
             attempt=$((attempt + 1))
             sleep "$APPLY_RETRY_WAIT"
           done

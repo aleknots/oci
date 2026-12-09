@@ -297,8 +297,8 @@ Opcional, aba **Variables** (não são segredo):
 | :--- | :--- | :--- |
 | `BASTION_ALLOWED_CIDR` | `200.100.50.25/32` | só o seu IP pode fazer SSH no Bastion (descubra o seu IP em <https://ifconfig.me>) |
 | `TF_STATE_BUCKET` | `meu-tfstate` | nome do bucket do state (padrão `iac-tfstate-bucket`) |
-| `K8S_AD` | `2` | AD dos nós ARM: `1`, `2` ou `3`. Sem ela, é automático e gira entre os ADs a cada nova tentativa (veja `Out of host capacity` em Problemas comuns) |
-| `APPLY_MAX_ATTEMPTS` | `20` | tentativas do `apply` quando falta capacidade ARM (padrão `12`) |
+| `K8S_AD` | `2` | AD dos nós ARM: `1`, `2` ou `3`. Sem ela, é automático: antes de cada tentativa do `apply`, a pipeline consulta qual AD tem máquina ARM livre e usa esse (veja `Out of host capacity` em Problemas comuns) |
+| `APPLY_MAX_ATTEMPTS` | `20` | consultas/tentativas do `apply` quando falta capacidade ARM (padrão `12`) |
 | `APPLY_RETRY_WAIT` | `300` | segundos entre as tentativas (padrão `120`) |
 | `TAG_OWNER` | `time-sre` | tag `Owner` (padrão: dono do repositório no GitHub) |
 | `TAG_ENVIRONMENT` | `dev` | tag `Environment` (padrão `lab`) |
@@ -423,7 +423,7 @@ O bucket do state não é apagado pela pipeline (proteção). Para remover tudo,
 | `OCI_PRIVATE_KEY não tem cabeçalho PEM` | o secret não tem as linhas `-----BEGIN` / `-----END` |
 | `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada, o `.pem` da API ou a chave **pública da API** (`-----BEGIN PUBLIC KEY-----`); use o conteúdo de `~/.ssh/oci_lab.pub` (`ssh-ed25519 ...`) |
 | `Bucket ... não existe` | rode antes a linha 1 do passo 6 |
-| `Out of host capacity` | falta de máquina ARM (A1) livre no AD naquela hora. A pipeline já tenta de novo sozinha (padrão: 12 vezes, a cada 2 min), girando entre os ADs. Se ainda falhar: rode o `apply` mais tarde (ele cria só o que faltou), fixe um AD com a variable `K8S_AD` ou aumente `APPLY_MAX_ATTEMPTS`. O mais eficaz é o upgrade para **Pay As You Go** (veja a dica do passo 1) |
+| `Out of host capacity` ou `Nenhum AD com capacidade ARM` | falta de máquina ARM (A1) livre naquela hora. Com `K8S_AD` vazia, a pipeline consulta antes a capacidade de cada AD (tabela **Capacidade ARM** no resumo da execução): se algum AD tem máquina livre, o `apply` usa esse AD; se nenhum tem, ela espera e consulta de novo sem rodar o Terraform (padrão: 12 vezes, a cada 2 min). A consulta não cria nada nem gera custo, e não considera os limites Always Free da conta. Se ela aparecer como indisponível no log (falta de permissão, por exemplo), a pipeline volta a girar entre os ADs a cada tentativa. Se ainda falhar: rode o `apply` mais tarde (ele cria só o que faltou), fixe um AD com a variable `K8S_AD` ou aumente `APPLY_MAX_ATTEMPTS`. O mais eficaz é o upgrade para **Pay As You Go** (veja a dica do passo 1) |
 | `Acima do Always Free` | alguém aumentou OCPU/RAM/workers além do gratuito |
 | `Permission denied (publickey)` no SSH | a chave privada usada não é par do `SSH_PUBLIC_KEY`, ou faltou o `ssh-add` |
 | Nó `NotReady` depois de 15 min | veja o log: `sudo cat /var/log/k8s-bootstrap.log` no nó |

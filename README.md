@@ -58,7 +58,9 @@ flowchart LR
     ├── network-stack/               # Stack 2: VCN, gateways, rotas, security lists, sub-redes
     ├── main-stack/                  # Stack 3: VMs, Kubernetes, agendamentos (usa a rede da stack 2)
     │   └── templates/k8s-node.sh.tftpl   # bootstrap do Kubernetes (cloud-init)
-    └── scripts/destroy-all.sh       # limpeza de emergência (só recursos deste projeto)
+    └── scripts/
+        ├── check-arm-capacity.py    # pipeline: consulta a capacidade ARM de cada AD antes do apply
+        └── destroy-all.sh           # limpeza de emergência (só recursos deste projeto)
 ```
 
 ## Secrets do GitHub Actions

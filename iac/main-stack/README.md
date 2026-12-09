@@ -64,7 +64,7 @@ O script roda **só na criação**. Mudar o modo, o script, a versão ou a chave
 | `master_ocpus` / `master_memory_in_gbs` | `2` / `12` | VM `srv-k8s-01` |
 | `worker_count` | `0` | só kubeadm: VMs worker (0 a 8). Para 2 VMs: master `1`/`6` e `worker_count = 1` |
 | `worker_ocpus` / `worker_memory_in_gbs` | `1` / `6` | só kubeadm: por worker |
-| `k8s_availability_domain` | `0` | AD dos nós ARM: `1`/`2`/`3` fixo; `0` automático com rodízio no retry. Na pipeline: variable `K8S_AD`. Mudar não recria nós existentes |
+| `k8s_availability_domain` | `0` | AD dos nós ARM: `1`/`2`/`3` fixo; `0` automático: a pipeline consulta a capacidade ARM de cada AD (`iac/scripts/check-arm-capacity.py`) e usa um AD livre. Na pipeline: variable `K8S_AD`. Mudar não recria nós existentes |
 | `enforce_always_free` | `true` | o plan falha acima de 2 OCPUs / 12 GB / 2 VMs ARM ou 200 GB de boot |
 | `boot_volume_size_in_gbs` | `50` | por VM (mínimo da OCI: 47) |
 | `install_kubernetes` | `true` | `false` sobe as VMs limpas, para instalar o Kubernetes à mão |
