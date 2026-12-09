@@ -79,9 +79,9 @@ A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio
 ### 3.1 Grupo `TerraformGroup`
 
 1. Menu ☰ (canto superior esquerdo) → **Identity & Security** → **Domains**.
-2. No filtro **Compartment** (à esquerda), selecione o **compartimento raiz** (o nome da sua tenancy). Sem isso a lista de domínios fica vazia.
-3. Clique no domínio **Default**.
-4. Aba **User management** → role a página até a seção **Groups** → **Create group**.
+2. Confira em **Applied filters** que o compartimento é o **raiz** (`<sua-tenancy> (root)`). Em outro compartimento a lista de domínios fica vazia.
+3. Clique no domínio **Default** (em conta gratuita, *Domain type* = `Free`).
+4. Aba **User management**. Essa aba tem duas seções na mesma página: **Users** em cima e **Groups** embaixo. Role até **Groups** → **Create group**.
 5. Preencha:
    - **Name**: `TerraformGroup`
    - **Description**: `Usuarios de automacao do Terraform`
@@ -91,7 +91,7 @@ A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio
 
 ### 3.2 Usuário `svc_terraform`
 
-1. Ainda no domínio **Default** → aba **User management** → seção **Users** → **Create**.
+1. Ainda no domínio **Default** → aba **User management** → seção **Users** (topo da página) → **Create**.
 2. Preencha o formulário **Create user**:
 
 | Campo | Valor | Observação |
@@ -108,20 +108,33 @@ A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio
 O que esperar depois:
 
 - A OCI envia um e-mail de **ativação** para o endereço informado. **Não é preciso ativar**: o `svc_terraform` nunca entra no console, ele só usa a **API key** (passo 4).
-- Na página do usuário, confira em **Edit user capabilities** que **API keys** está marcado (é o padrão). Pode desmarcar *Local password*, *SMTP credentials*, *Auth tokens* etc., que não serão usados.
+- A página do usuário tem as abas **Details**, **Groups**, **Integrated applications**, **API keys**, **Auth tokens**, **OAuth 2.0 client credentials**, **SMTP credentials**, **Customer secret keys**, **Database passwords** e **Tags**. Em **Details** fica o **OCID** (botão **Copy**): é o `user_ocid`.
 - Confirme na aba **Groups** do usuário que aparece `TerraformGroup`.
+- **Recomendado (menor privilégio):** botão **Actions** → **Edit user capabilities**. Todas as opções vêm marcadas. Deixe **só API keys** marcado e desmarque o resto → **Save changes**:
+
+| Capability | Deixar | Por quê |
+| :--- | :-: | :--- |
+| Local password | ☐ | o usuário não entra no console |
+| **API keys** | ☑ | é como o Terraform autentica |
+| Auth token | ☐ | usado por Docker/OCIR e Swift; não usamos |
+| SMTP credentials | ☐ | envio de e-mail; não usamos |
+| Customer secret keys | ☐ | API compatível com S3; o backend do Terraform usa API key |
+| OAuth 2.0 client credentials | ☐ | não usamos |
+| Database passwords | ☐ | não usamos |
+
+  O mesmo menu **Actions** tem *Reset password* e *Reset factors*, que não são necessários aqui.
 
 ### 3.3 Política `TerraformIaCPolicy`
 
 O grupo ainda não pode nada: a permissão vem da política.
 
 1. Menu ☰ → **Identity & Security** → **Policies**.
-2. No filtro **Compartment** (à esquerda), selecione o **compartimento raiz** (tenancy). A política precisa ficar na raiz porque as linhas abaixo usam `in tenancy`.
+2. Confira em **Applied filters** que o compartimento é o **raiz** (`<sua-tenancy> (root)`). A política precisa ficar na raiz porque as linhas abaixo usam `in tenancy`. Numa conta nova já existe a `Tenant Admin Policy` (não mexa nela).
 3. **Create Policy** e preencha:
-   - **Name**: `TerraformIaCPolicy`
-   - **Description**: `Pipeline Terraform`
-   - **Compartment**: o raiz
-4. Em **Policy Builder**, ative **Show manual editor** e cole:
+   - **Name**: `TerraformIaCPolicy` (só letras, números, `_`, `.` e `-`; **sem espaços**)
+   - **Description**: `Pipeline Terraform` (obrigatório)
+   - **Compartment**: já vem `<sua-tenancy> (root)`; deixe assim
+4. Em **Policy Builder**, ignore *Policy use cases* e *Common policy templates*: clique em **Show manual editor** e cole:
 
 ```text
 Allow group 'Default'/'TerraformGroup' to read compartments in tenancy
@@ -150,8 +163,8 @@ A API key é um par de chaves: a **privada** (`.pem`) fica com você/pipeline; a
 
 1. **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → clique em **svc_terraform**.
 2. Aba **API keys** → **Add API key**.
-3. Escolha **Generate API key pair** → clique em **Download private key**. Baixa um arquivo `.pem` (o nome traz o usuário e a data).
-   - Baixe **antes** de clicar em *Add*: a OCI não mostra a chave privada de novo. Perdeu? Apague a key e gere outra.
+3. O painel **Add API key** oferece três opções: **Generate API key pair** (use esta), *Choose public key file* e *Paste a public key* (para quem já tem um par gerado com `openssl`). Com **Generate API key pair** marcado, clique em **Download** ao lado de **Download private key**. Baixa um arquivo `.pem` (o nome traz o usuário e a data).
+   - O botão **Add** fica desabilitado até você baixar a chave privada. A OCI não mostra a privada de novo: perdeu, apague a key e gere outra.
    - *Download public key* é opcional (a OCI já guarda a pública).
 4. **Add**.
 5. Aparece o **Configuration file preview**. Copie o conteúdo para um bloco de notas:
@@ -183,13 +196,27 @@ Perdeu o *Configuration file preview* ou vai rodar localmente? Cada valor també
 
 | Parâmetro (`terraform.tfvars`) | Secret do GitHub | Onde achar no console |
 | :--- | :--- | :--- |
-| `tenancy_ocid` | `OCI_TENANCY_OCID` | ícone de perfil (canto superior direito) → **Tenancy: \<nome\>** → **Tenancy information** → OCID → **Copy** |
+| `tenancy_ocid` | `OCI_TENANCY_OCID` | página **Tenancy Details** (ícone de perfil, canto superior direito → **Tenancy: \<nome\>**; ou ☰ → **Governance & Administration** → **Account Management** → **Tenancy Details**) → **OCID** → **Copy** |
 | `user_ocid` | `OCI_USER_OCID` | **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → `svc_terraform` → OCID → **Copy** |
 | `fingerprint` | `OCI_FINGERPRINT` | mesmo usuário → aba **API keys** → coluna **Fingerprint** |
-| `region` | `OCI_REGION` | ícone de perfil → **Tenancy: \<nome\>** → **Home region**; ou **Governance & Administration** → **Region management**. Use o **identificador** (ex.: `sa-saopaulo-1`), não o nome (`Brazil East (Sao Paulo)`) |
+| `region` | `OCI_REGION` | **Tenancy Details** → **Home region** mostra só o **código de 3 letras** (ex.: `IAD`); converta com a tabela abaixo. Ou ☰ → **Governance & Administration** → **Region Management**, que lista o identificador. Use sempre o **identificador** (ex.: `us-ashburn-1`), nunca o código nem o nome (`US East (Ashburn)`) |
 | `compartment_ocid` | `OCI_COMPARTMENT_OCID` | **Identity & Security** → **Compartments** → clique no compartimento → OCID → **Copy**. Sem compartimento próprio, use o próprio `tenancy_ocid` (compartimento raiz) |
 | `private_key_path` | `OCI_PRIVATE_KEY` (conteúdo) | o `.pem` baixado no item 3 acima; localmente, `~/.oci/oci_api_key.pem` (item 6) |
-| `namespace` (só no `backend.hcl`) | gerado pela pipeline | ícone de perfil → **Tenancy: \<nome\>** → **Object storage settings** → **Object storage namespace**; ou o output `bucket_namespace` da `remote-backend-stack` |
+| `namespace` (só no `backend.hcl`) | gerado pela pipeline | **Tenancy Details** → **Object storage namespace**; ou o output `bucket_namespace` da `remote-backend-stack` |
+
+Código da home region → identificador (as mais comuns):
+
+| Código | Identificador | Nome no console |
+| :-: | :--- | :--- |
+| `GRU` | `sa-saopaulo-1` | Brazil East (Sao Paulo) |
+| `VCP` | `sa-vinhedo-1` | Brazil Southeast (Vinhedo) |
+| `IAD` | `us-ashburn-1` | US East (Ashburn) |
+| `PHX` | `us-phoenix-1` | US West (Phoenix) |
+| `SJC` | `us-sanjose-1` | US West (San Jose) |
+| `ORD` | `us-chicago-1` | US Midwest (Chicago) |
+| `FRA` | `eu-frankfurt-1` | Germany Central (Frankfurt) |
+
+Lista completa: [Regions and Availability Domains](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm).
 
 Conferindo pela linha de comando (se tiver o OCI CLI configurado):
 
