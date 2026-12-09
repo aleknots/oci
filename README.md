@@ -82,6 +82,8 @@ Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-d
 2. `iac/network-stack` + `plan`, depois `apply` (rede)
 3. `iac/main-stack` + `plan`, depois `apply` (VMs e Kubernetes)
 
+Antes de criar o nó ARM, a pipeline consulta em qual AD há máquina livre e usa esse AD (tabela **Capacidade ARM** no Summary da execução). Essa consulta precisa da linha `manage compute-capacity-reports` na política IAM ([passo 3.3](docs/00-do-zero.md#33-política-terraformiacpolicy)).
+
 Push/PR em `iac/**` roda apenas `plan` da network-stack e da main-stack. Destroy na ordem inversa: `iac/main-stack`, depois `iac/network-stack` (marque *destroy* e confirme digitando o caminho da stack).
 
 **Tudo roda pelo GitHub Actions**: não é preciso Terraform nem OCI CLI no seu computador.

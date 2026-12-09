@@ -161,6 +161,8 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 
 `'Default'/` é o nome do domínio onde está o grupo.
 
+> **Já tinha criado a política antes?** Abra a `TerraformIaCPolicy`, clique em **Edit Policy Statements** e acrescente a linha 7 (`manage compute-capacity-reports`). Sem ela, o log mostra `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)` e a pipeline cria o nó ARM girando entre os ADs, sem saber qual tem máquina livre.
+
 ### 3.4 Tags
 
 Em ambiente corporativo todo recurso tem dono, centro de custo e origem. As tags servem para filtrar no console, ratear custo (**Billing & Cost Management** → **Cost Analysis** agrupa por tag) e saber o que é gerenciado pelo Terraform (e não deve ser mexido à mão).
