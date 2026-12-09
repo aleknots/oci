@@ -34,6 +34,28 @@ terraform plan
 terraform apply
 ```
 
+Onde achar `tenancy_ocid`, `user_ocid`, `fingerprint`, `region`, `compartment_ocid` e o `namespace` do `backend.hcl`: [guia do zero, passo 4.1](../docs/00-do-zero.md#41-onde-achar-cada-parâmetro).
+
+### Criar só a rede primeiro (opcional)
+
+Para validar credenciais e rede antes das VMs, aplique apenas os recursos do `network.tf`:
+
+```bash
+cd iac/main-stack
+terraform apply \
+  -target=oci_core_vcn.k8s_vcn \
+  -target=oci_core_internet_gateway.k8s_ig \
+  -target=oci_core_nat_gateway.k8s_nat_gw \
+  -target=oci_core_route_table.k8s_public_rt \
+  -target=oci_core_route_table.k8s_private_rt \
+  -target=oci_core_security_list.bastion_sl \
+  -target=oci_core_security_list.k8s_private_sl \
+  -target=oci_core_subnet.bastion_subnet \
+  -target=oci_core_subnet.k8s_private_subnet
+```
+
+Depois, um `terraform apply` sem `-target` cria o resto (Bastion, nós e agendamentos).
+
 Permissões IAM (grupo `TerraformGroup` no Identity Domain **Default**) e secrets: veja o [guia do zero](../docs/00-do-zero.md#passo-3-iam--grupo-usuário-e-política).
 
 ## Limpeza

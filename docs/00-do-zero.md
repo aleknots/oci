@@ -62,28 +62,66 @@ Nada do código precisa ser alterado.
 
 ## Passo 3: IAM — grupo, usuário e política
 
+Faça este passo logado com o **seu usuário administrador** (o que criou a conta). Ao final você terá:
+
+| Item | Nome | Para quê |
+| :--- | :--- | :--- |
+| Grupo | `TerraformGroup` | recebe as permissões |
+| Usuário de automação | `svc_terraform` | é quem o Terraform usa; não faz login no console |
+| Política | `TerraformIaCPolicy` | diz o que o grupo pode criar |
+
+**Por que um usuário separado?** Para o Terraform não usar o seu administrador (princípio do menor privilégio). Se a chave vazar, o estrago fica limitado ao que a política permite, e basta apagar a chave desse usuário.
+
+**A ordem importa:** crie o **grupo antes do usuário**. Se você abrir *Create user* primeiro, a lista de grupos mostra só `All Domain Users` e não há onde marcar o `TerraformGroup`.
+
 A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio** (o `Default`). Não procure "Groups" direto no menu; ele fica dentro do domínio.
 
 ### 3.1 Grupo `TerraformGroup`
 
-1. Menu ☰ → **Identity & Security** → **Domains**.
-2. No filtro **Compartment** (à esquerda), selecione o **compartimento raiz** (o nome da sua tenancy). Sem isso a lista fica vazia.
-3. Clique em **Default** → aba **User management** → role até **Groups** → **Create group**.
-4. Nome: `TerraformGroup` → **Create**.
+1. Menu ☰ (canto superior esquerdo) → **Identity & Security** → **Domains**.
+2. No filtro **Compartment** (à esquerda), selecione o **compartimento raiz** (o nome da sua tenancy). Sem isso a lista de domínios fica vazia.
+3. Clique no domínio **Default**.
+4. Aba **User management** → role a página até a seção **Groups** → **Create group**.
+5. Preencha:
+   - **Name**: `TerraformGroup`
+   - **Description**: `Usuarios de automacao do Terraform`
+   - Deixe *User can request access* desmarcado.
+   - Não marque nenhum usuário ainda (o `svc_terraform` não existe).
+6. **Create**.
 
 ### 3.2 Usuário `svc_terraform`
 
-Por que um usuário separado? Para a pipeline não usar o seu usuário administrador (princípio do menor privilégio).
+1. Ainda no domínio **Default** → aba **User management** → seção **Users** → **Create**.
+2. Preencha o formulário **Create user**:
 
-1. Ainda em **Default** → **User management** → **Users** → **Create**.
-2. First name `svc`, Last name `terraform`, Username `svc_terraform`, e-mail: o seu (com alias, ex.: `voce+svc@gmail.com`, se o seu provedor aceitar).
-3. Em **Groups**, marque **TerraformGroup** → **Create**.
+| Campo | Valor | Observação |
+| :--- | :--- | :--- |
+| **First name** | `Service` | |
+| **Last name** | `Terraform` | |
+| **Use the email address as the username** | **desligado** | vem ligado; desligue para poder escolher o username |
+| **Username** | `svc_terraform` | aparece só depois de desligar a opção acima |
+| **Email** | um e-mail seu; prefira um **diferente** do e-mail do administrador | no Gmail use um alias: `seunome+svc@gmail.com` chega na mesma caixa e evita confundir os dois usuários |
 
-### 3.3 Política
+3. Em **Groups**, digite `Terraform` na busca e marque **TerraformGroup**. (Se ele não aparecer, volte ao 3.1.)
+4. **Create**.
+
+O que esperar depois:
+
+- A OCI envia um e-mail de **ativação** para o endereço informado. **Não é preciso ativar**: o `svc_terraform` nunca entra no console, ele só usa a **API key** (passo 4).
+- Na página do usuário, confira em **Edit user capabilities** que **API keys** está marcado (é o padrão). Pode desmarcar *Local password*, *SMTP credentials*, *Auth tokens* etc., que não serão usados.
+- Confirme na aba **Groups** do usuário que aparece `TerraformGroup`.
+
+### 3.3 Política `TerraformIaCPolicy`
+
+O grupo ainda não pode nada: a permissão vem da política.
 
 1. Menu ☰ → **Identity & Security** → **Policies**.
-2. **Compartment**: o raiz (tenancy) → **Create Policy**.
-3. Name `TerraformIaCPolicy`, Description `Pipeline Terraform` → ative **Show manual editor** → cole:
+2. No filtro **Compartment** (à esquerda), selecione o **compartimento raiz** (tenancy). A política precisa ficar na raiz porque as linhas abaixo usam `in tenancy`.
+3. **Create Policy** e preencha:
+   - **Name**: `TerraformIaCPolicy`
+   - **Description**: `Pipeline Terraform`
+   - **Compartment**: o raiz
+4. Em **Policy Builder**, ative **Show manual editor** e cole:
 
 ```text
 Allow group 'Default'/'TerraformGroup' to read compartments in tenancy
@@ -95,7 +133,7 @@ Allow group 'Default'/'TerraformGroup' to manage resource-schedule-family in ten
 Allow any-user to manage instance-family in tenancy where request.principal.type='resourceschedule'
 ```
 
-4. **Create**.
+5. **Create**. Se der erro de sintaxe, confira se o grupo se chama exatamente `TerraformGroup` e o domínio `Default` (maiúsculas contam).
 
 | Linha | Para quê |
 | :--- | :--- |
@@ -108,9 +146,15 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 
 ## Passo 4: API key do `svc_terraform`
 
-1. **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → **svc_terraform**.
-2. Aba **API keys** → **Add API key** → **Generate API key pair** → **Download private key** (arquivo `.pem`) → **Add**.
-3. Aparece o **Configuration file preview**. Copie e guarde:
+A API key é um par de chaves: a **privada** (`.pem`) fica com você/pipeline; a **pública** fica na OCI, ligada ao `svc_terraform`. O Terraform assina cada chamada com a privada.
+
+1. **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → clique em **svc_terraform**.
+2. Aba **API keys** → **Add API key**.
+3. Escolha **Generate API key pair** → clique em **Download private key**. Baixa um arquivo `.pem` (o nome traz o usuário e a data).
+   - Baixe **antes** de clicar em *Add*: a OCI não mostra a chave privada de novo. Perdeu? Apague a key e gere outra.
+   - *Download public key* é opcional (a OCI já guarda a pública).
+4. **Add**.
+5. Aparece o **Configuration file preview**. Copie o conteúdo para um bloco de notas:
 
 ```ini
 [DEFAULT]
@@ -121,7 +165,38 @@ region=sa-saopaulo-1                → OCI_REGION
 key_file=<path to your private keyfile>
 ```
 
-> Guarde o `.pem` em lugar seguro. Quem tem esse arquivo age como o `svc_terraform` na sua conta.
+> Guarde o `.pem` em lugar seguro. Quem tem esse arquivo age como o `svc_terraform` na sua conta. Nunca faça commit dele (o `.gitignore` já ignora `*.pem`).
+
+6. **Só para rodar localmente** (Linux, macOS ou WSL): coloque o `.pem` em `~/.oci` com permissão restrita. No WSL, os Downloads do Windows ficam em `/mnt/c/Users/<usuario-windows>/Downloads`:
+
+```bash
+mkdir -p ~/.oci && chmod 700 ~/.oci
+mv /mnt/c/Users/<usuario-windows>/Downloads/<arquivo-baixado>.pem ~/.oci/oci_api_key.pem
+chmod 600 ~/.oci/oci_api_key.pem
+```
+
+Pela pipeline, esse passo não é necessário: o conteúdo do `.pem` vai no secret `OCI_PRIVATE_KEY` (passo 5.2).
+
+### 4.1 Onde achar cada parâmetro
+
+Perdeu o *Configuration file preview* ou vai rodar localmente? Cada valor também está no console:
+
+| Parâmetro (`terraform.tfvars`) | Secret do GitHub | Onde achar no console |
+| :--- | :--- | :--- |
+| `tenancy_ocid` | `OCI_TENANCY_OCID` | ícone de perfil (canto superior direito) → **Tenancy: \<nome\>** → **Tenancy information** → OCID → **Copy** |
+| `user_ocid` | `OCI_USER_OCID` | **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → `svc_terraform` → OCID → **Copy** |
+| `fingerprint` | `OCI_FINGERPRINT` | mesmo usuário → aba **API keys** → coluna **Fingerprint** |
+| `region` | `OCI_REGION` | ícone de perfil → **Tenancy: \<nome\>** → **Home region**; ou **Governance & Administration** → **Region management**. Use o **identificador** (ex.: `sa-saopaulo-1`), não o nome (`Brazil East (Sao Paulo)`) |
+| `compartment_ocid` | `OCI_COMPARTMENT_OCID` | **Identity & Security** → **Compartments** → clique no compartimento → OCID → **Copy**. Sem compartimento próprio, use o próprio `tenancy_ocid` (compartimento raiz) |
+| `private_key_path` | `OCI_PRIVATE_KEY` (conteúdo) | o `.pem` baixado no item 3 acima; localmente, `~/.oci/oci_api_key.pem` (item 6) |
+| `namespace` (só no `backend.hcl`) | gerado pela pipeline | ícone de perfil → **Tenancy: \<nome\>** → **Object storage settings** → **Object storage namespace**; ou o output `bucket_namespace` da `remote-backend-stack` |
+
+Conferindo pela linha de comando (se tiver o OCI CLI configurado):
+
+```bash
+oci iam region-subscription list --query 'data[?"is-home-region"]."region-name"' --raw-output   # home region
+oci os ns get --query data --raw-output                                                        # namespace
+```
 
 ---
 
