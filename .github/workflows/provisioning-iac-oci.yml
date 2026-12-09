@@ -87,6 +87,8 @@ env:
   TF_VAR_owner: ${{ vars.TAG_OWNER || github.repository_owner }}
   TF_VAR_cost_center: ${{ vars.TAG_COST_CENTER || 'always-free' }}
   TF_VAR_repository: ${{ github.repository }}
+  TF_VAR_extra_tags: ${{ vars.TAG_EXTRA || '{}' }}
+  TF_VAR_defined_tags: ${{ vars.TAG_DEFINED || '{}' }}
 
 jobs:
   # Num fork recém-criado, sem secrets, o push não deve falhar: apenas avisa e para.

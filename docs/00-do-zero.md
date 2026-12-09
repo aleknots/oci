@@ -161,21 +161,21 @@ Em ambiente corporativo todo recurso tem dono, centro de custo e origem. As tags
 
 **Tags que o Terraform aplica sozinho** (freeform tags, não exigem nada criado antes):
 
-| Chave | Valor padrão | Variável | Onde |
+| Chave | Valor padrão | Como mudar (GitHub → **Settings** → **Secrets and variables** → **Actions** → aba **Variables**) | Onde |
 | :--- | :--- | :--- | :--- |
-| `Project` | `k8s-lab` | `project` | todos |
-| `Environment` | `lab` (`lab`/`dev`/`staging`/`prod`) | `environment` | todos |
-| `Owner` | na pipeline: seu usuário do GitHub; local: `unassigned` | `owner` | todos |
-| `CostCenter` | `always-free` | `cost_center` | todos |
+| `Project` | `k8s-lab` | variable `TAG_PROJECT` | todos |
+| `Environment` | `lab` (`lab`/`dev`/`staging`/`prod`) | variable `TAG_ENVIRONMENT` | todos |
+| `Owner` | dono do repositório no GitHub | variable `TAG_OWNER` | todos |
+| `CostCenter` | `always-free` | variable `TAG_COST_CENTER` | todos |
 | `ManagedBy` | `terraform` | fixo | todos |
 | `Stack` | `main-stack` / `remote-backend-stack` | fixo | todos |
-| `Repository` | na pipeline: `owner/repo` do GitHub | `repository` | todos |
+| `Repository` | `owner/repo` do GitHub | automático | todos |
 | `Component` | `network`, `compute`, `scheduler`, `iam`, `terraform-state` | fixo | por tipo |
 | `Role` | `bastion`, `k8s-control-plane`, `k8s-worker` | fixo | VMs e VNICs |
 | `Tier` | `public` / `private` | fixo | subnets |
 | `Action` | `start` / `stop` | fixo | agendamentos |
 
-Tags extras: `extra_tags = { Team = "sre" }` no `terraform.tfvars`. Chaves só com letras, números, `_` e `-` (sem espaço nem ponto).
+Tags extras: variable `TAG_EXTRA` com um JSON, ex.: `{"Team":"sre"}`. Chaves só com letras, números, `_` e `-` (sem espaço nem ponto).
 
 **Tags nos recursos criados à mão** (grupo, usuário e política deste passo 3): o Terraform não os gerencia, então marque-os no console para manter o padrão:
 
@@ -195,15 +195,15 @@ Use **Tag namespace** = *None (add a free-form tag)* e as mesmas chaves: `Projec
 Allow group 'Default'/'TerraformGroup' to use tag-namespaces in tenancy
 ```
 
-4. No `terraform.tfvars`: `defined_tags = { "Operations.CostCenter" = "lab" }`.
+4. No GitHub, crie a variable `TAG_DEFINED` com um JSON, ex.: `{"Operations.CostCenter":"lab"}`.
 
-Sem `defined_tags`, o Terraform não mexe em defined tags. A OCI aplica sozinha, em contas novas, as tags `Oracle-Tags.CreatedBy` e `Oracle-Tags.CreatedOn` em todo recurso; o código ignora essas duas para o `plan` não ficar mostrando diferença.
+Sem `TAG_DEFINED`, o Terraform não mexe em defined tags. A OCI aplica sozinha, em contas novas, as tags `Oracle-Tags.CreatedBy` e `Oracle-Tags.CreatedOn` em todo recurso; o código ignora essas duas para o `plan` não ficar mostrando diferença.
 
 ---
 
 ## Passo 4: API key do `svc_terraform`
 
-A API key é um par de chaves: a **privada** (`.pem`) fica com você/pipeline; a **pública** fica na OCI, ligada ao `svc_terraform`. O Terraform assina cada chamada com a privada.
+A API key é um par de chaves: a **privada** (`.pem`) vai para o secret `OCI_PRIVATE_KEY` da pipeline; a **pública** fica na OCI, ligada ao `svc_terraform`. O Terraform assina cada chamada com a privada.
 
 1. **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → clique em **svc_terraform**.
 2. Aba **API keys** → **Add API key**.
@@ -222,31 +222,24 @@ region=sa-saopaulo-1                → OCI_REGION
 key_file=<path to your private keyfile>
 ```
 
-> Guarde o `.pem` em lugar seguro. Quem tem esse arquivo age como o `svc_terraform` na sua conta. Nunca faça commit dele (o `.gitignore` já ignora `*.pem`).
+> Guarde o `.pem` em lugar seguro. Quem tem esse arquivo age como o `svc_terraform` na sua conta. O conteúdo dele vai só no secret `OCI_PRIVATE_KEY` (passo 5.2); nunca faça commit dele (o `.gitignore` já ignora `*.pem`).
 
-6. **Só para rodar localmente** (Linux, macOS ou WSL): coloque o `.pem` em `~/.oci` com permissão restrita. No WSL, os Downloads do Windows ficam em `/mnt/c/Users/<usuario-windows>/Downloads`:
-
-```bash
-mkdir -p ~/.oci && chmod 700 ~/.oci
-mv /mnt/c/Users/<usuario-windows>/Downloads/<arquivo-baixado>.pem ~/.oci/oci_api_key.pem
-chmod 600 ~/.oci/oci_api_key.pem
-```
-
-Pela pipeline, esse passo não é necessário: o conteúdo do `.pem` vai no secret `OCI_PRIVATE_KEY` (passo 5.2).
+Este projeto **não roda Terraform no seu computador**: criar, alterar e destruir é tudo pelo GitHub Actions (passo 6). Por isso não é preciso instalar Terraform nem configurar `~/.oci/config`.
 
 ### 4.1 Onde achar cada parâmetro
 
-Perdeu o *Configuration file preview* ou vai rodar localmente? Cada valor também está no console:
+Perdeu o *Configuration file preview*? Cada valor também está no console:
 
-| Parâmetro (`terraform.tfvars`) | Secret do GitHub | Onde achar no console |
-| :--- | :--- | :--- |
-| `tenancy_ocid` | `OCI_TENANCY_OCID` | página **Tenancy Details** (ícone de perfil, canto superior direito → **Tenancy: \<nome\>**; ou ☰ → **Governance & Administration** → **Account Management** → **Tenancy Details**) → **OCID** → **Copy** |
-| `user_ocid` | `OCI_USER_OCID` | **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → `svc_terraform` → OCID → **Copy** |
-| `fingerprint` | `OCI_FINGERPRINT` | mesmo usuário → aba **API keys** → coluna **Fingerprint** |
-| `region` | `OCI_REGION` | **Tenancy Details** → **Home region** mostra só o **código de 3 letras** (ex.: `IAD`); converta com a tabela abaixo. Ou ☰ → **Governance & Administration** → **Region Management**, que lista o identificador. Use sempre o **identificador** (ex.: `us-ashburn-1`), nunca o código nem o nome (`US East (Ashburn)`) |
-| `compartment_ocid` | `OCI_COMPARTMENT_OCID` | **Identity & Security** → **Compartments** → clique no compartimento → OCID → **Copy**. Sem compartimento próprio, use o próprio `tenancy_ocid` (compartimento raiz) |
-| `private_key_path` | `OCI_PRIVATE_KEY` (conteúdo) | o `.pem` baixado no item 3 acima; localmente, `~/.oci/oci_api_key.pem` (item 6) |
-| `namespace` (só no `backend.hcl`) | gerado pela pipeline | **Tenancy Details** → **Object storage namespace**; ou o output `bucket_namespace` da `remote-backend-stack` |
+| Secret do GitHub | Onde achar no console |
+| :--- | :--- |
+| `OCI_TENANCY_OCID` | página **Tenancy Details** (ícone de perfil, canto superior direito → **Tenancy: \<nome\>**; ou ☰ → **Governance & Administration** → **Account Management** → **Tenancy Details**) → **OCID** → **Copy** |
+| `OCI_USER_OCID` | **Identity & Security** → **Domains** → **Default** → **User management** → **Users** → `svc_terraform` → OCID → **Copy** |
+| `OCI_FINGERPRINT` | mesmo usuário → aba **API keys** → coluna **Fingerprint** |
+| `OCI_REGION` | **Tenancy Details** → **Home region** mostra só o **código de 3 letras** (ex.: `IAD`); converta com a tabela abaixo. Ou ☰ → **Governance & Administration** → **Region Management**, que lista o identificador. Use sempre o **identificador** (ex.: `us-ashburn-1`), nunca o código nem o nome (`US East (Ashburn)`) |
+| `OCI_COMPARTMENT_OCID` (opcional) | **Identity & Security** → **Compartments** → clique no compartimento → OCID → **Copy**. Sem ele, a pipeline usa o compartimento raiz (tenancy) |
+| `OCI_PRIVATE_KEY` | conteúdo inteiro do `.pem` baixado no item 3 acima |
+
+O *Object storage namespace* (em **Tenancy Details**) não vira secret: a pipeline descobre sozinha.
 
 Código da home region → identificador (as mais comuns):
 
@@ -261,13 +254,6 @@ Código da home region → identificador (as mais comuns):
 | `FRA` | `eu-frankfurt-1` | Germany Central (Frankfurt) |
 
 Lista completa: [Regions and Availability Domains](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm).
-
-Conferindo pela linha de comando (se tiver o OCI CLI configurado):
-
-```bash
-oci iam region-subscription list --query 'data[?"is-home-region"]."region-name"' --raw-output   # home region
-oci os ns get --query data --raw-output                                                        # namespace
-```
 
 ---
 
@@ -311,6 +297,8 @@ Opcional, aba **Variables** (não são segredo):
 | `TAG_ENVIRONMENT` | `dev` | tag `Environment` (padrão `lab`) |
 | `TAG_COST_CENTER` | `cc-1234` | tag `CostCenter` (padrão `always-free`) |
 | `TAG_PROJECT` | `k8s-lab` | tag `Project` (padrão `k8s-lab`) |
+| `TAG_EXTRA` | `{"Team":"sre"}` | freeform tags extras, em JSON (padrão `{}`) |
+| `TAG_DEFINED` | `{"Operations.CostCenter":"lab"}` | defined tags, em JSON; exige o Tag Namespace (passo 3.4) |
 
 ---
 

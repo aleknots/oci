@@ -54,8 +54,8 @@ O script roda **só na criação**. Mudar o script, a versão do Kubernetes ou a
 | `create_scheduler_policy` | `false` | `true` cria uma política restrita aos 2 agendamentos (exige `manage policies` para o grupo) |
 | `project` / `environment` / `owner` / `cost_center` | `k8s-lab` / `lab` / `unassigned` / `always-free` | tags padrão; na pipeline: variables `TAG_*` (o `owner` vira o dono do repositório) |
 | `repository` | `""` | tag `Repository`; a pipeline preenche com `owner/repo` |
-| `extra_tags` | `{}` | freeform tags adicionais |
-| `defined_tags` | `{}` | defined tags `{ "Namespace.Chave" = "valor" }`; exige Tag Namespace criado antes ([guia, passo 3.4](../../docs/00-do-zero.md#34-tags)) |
+| `extra_tags` | `{}` | freeform tags adicionais; na pipeline: variable `TAG_EXTRA` (JSON) |
+| `defined_tags` | `{}` | defined tags; na pipeline: variable `TAG_DEFINED` (JSON `{"Namespace.Chave":"valor"}`); exige Tag Namespace criado antes ([guia, passo 3.4](../../docs/00-do-zero.md#34-tags)) |
 
 > 1 nó só, com 2 OCPUs / 12 GB (o control plane também roda pods)? `worker_count = 0`, `master_ocpus = 2`, `master_memory_in_gbs = 12` e, no master, `kubectl taint nodes srv-k8s-01 node-role.kubernetes.io/control-plane-`.
 
@@ -63,18 +63,14 @@ Para mudar um valor na pipeline, altere o `default` em `variables.tf`, faça pus
 
 ## Executar
 
-Pela pipeline: [guia do zero, passo 6](../../docs/00-do-zero.md#passo-6-rodar-a-pipeline).
+Só pela pipeline (o bucket da `remote-backend-stack` precisa existir): [guia do zero, passo 6](../../docs/00-do-zero.md#passo-6-rodar-a-pipeline).
 
-Localmente (o bucket da `remote-backend-stack` precisa existir):
+**Run workflow** → `target_stack = iac/main-stack` → `target_action = plan` ou `apply` → `scope`:
 
-```bash
-cd iac/main-stack
-cp terraform.tfvars.example terraform.tfvars   # preencha
-cp backend.hcl.example backend.hcl             # preencha bucket/namespace e credenciais
-terraform init -backend-config=backend.hcl
-terraform plan
-terraform apply
-```
+- `network`: só VCN, gateways, rotas, security lists e sub-redes.
+- `all`: tudo (rede, Bastion, nós e agendamentos).
+
+Destroy: marque **destroy** e digite `iac/main-stack` em *confirm_destroy_path*.
 
 ## Outputs
 

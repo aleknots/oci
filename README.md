@@ -77,19 +77,19 @@ Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-d
 
 Push/PR em `iac/**` roda apenas `plan`. Destroy: marque *destroy* e confirme digitando `iac/main-stack`.
 
-## Execução local (opcional)
+Quer só a rede primeiro? Nos passos 2 e 3 escolha **scope = `network`**; depois rode `apply` com **scope = `all`**.
 
-Requer Terraform ≥ 1.12. Veja [iac/README.md](iac/README.md).
+**Tudo roda pelo GitHub Actions**: não é preciso Terraform nem OCI CLI no seu computador.
 
 ## Documentação das stacks
 
-- [iac/README.md](iac/README.md): por que duas stacks, execução local e limpeza
+- [iac/README.md](iac/README.md): por que duas stacks, ordem de execução e limpeza
 - [iac/remote-backend-stack/README.md](iac/remote-backend-stack/README.md)
 - [iac/main-stack/README.md](iac/main-stack/README.md): variáveis, outputs e personalização
 
 ## Validação (01/12/2026)
 
-- As duas stacks passam em `terraform fmt -check`, `terraform init -backend=false` e `terraform validate` (Terraform 1.17, provider `oracle/oci` ~> 9.11).
+- Toda execução da pipeline (inclusive o `plan` automático de cada push em `iac/**`) roda `terraform fmt -check` e `terraform validate` antes do plan/apply (Terraform 1.17, provider `oracle/oci` ~> 9.11).
 - O template de cloud-init (`k8s-node.sh.tftpl`) passa no `bash -n` e o `destroy-all.sh` no `shellcheck`.
 - O `apply` precisa de uma conta OCI e dos secrets acima, por isso roda só pela pipeline: o plan já falha se a configuração sair do Always Free.
 

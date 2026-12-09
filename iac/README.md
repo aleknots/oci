@@ -4,65 +4,46 @@
 iac/
 ├── remote-backend-stack/  # Stack 1: bucket de Object Storage do state remoto (rodar primeiro)
 ├── main-stack/            # Stack 2: VCN + Bastion + 2 nós K8s ARM + Kubernetes (state no bucket da stack 1)
-└── scripts/destroy-all.sh # limpeza de emergência, só com os nomes deste projeto
+└── scripts/destroy-all.sh # limpeza de emergência (fora do fluxo normal; veja "Limpeza")
 ```
+
+**Tudo roda pelo GitHub Actions.** Criar, alterar e destruir é sempre pelo workflow *Terraform OCI (Plan, Apply, Destroy)*; não há passo que exija Terraform instalado no seu computador. Credenciais ficam só nos secrets do repositório.
 
 ## Por que duas stacks?
 
 A main-stack guarda o state no bucket. Esse bucket precisa existir **antes**, e não pode guardar o próprio state (problema do ovo e da galinha). Por isso:
 
-1. **`remote-backend-stack`** cria o bucket `iac-tfstate-bucket` (versionado, privado, protegido contra destroy). O state dela é local; na pipeline, se o bucket já existir, ele é importado a cada execução.
-2. **`main-stack`** usa o backend nativo `oci` do Terraform (1.12+), com state no bucket e **lock**.
+1. **`remote-backend-stack`** cria o bucket `iac-tfstate-bucket` (versionado, privado, protegido contra destroy). A cada execução a pipeline importa o bucket, se ele já existir.
+2. **`main-stack`** usa o backend nativo `oci` do Terraform (1.12+), com state no bucket e **lock**. A pipeline gera o `backend.hcl` sozinha a partir dos secrets.
 
 ## Ordem de execução
 
-Pela pipeline (recomendado), veja o [guia do zero](../docs/00-do-zero.md#passo-6-rodar-a-pipeline). Localmente (Terraform ≥ 1.12):
+**Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, um de cada vez:
 
-```bash
-# 1. bucket do state
-cd iac/remote-backend-stack
-cp terraform.tfvars.example terraform.tfvars && nano terraform.tfvars
-terraform init && terraform apply
-terraform output backend_hcl_example        # copie para o backend.hcl da main-stack
+| # | target_stack | target_action | scope | O que faz |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | `iac/remote-backend-stack` | `apply` | — | cria o bucket do state |
+| 2 | `iac/main-stack` | `plan` | `network` ou `all` | mostra o que será criado; nada muda |
+| 3 | `iac/main-stack` | `apply` | `network` ou `all` | cria a rede (`network`) ou tudo (`all`) |
 
-# 2. infraestrutura
-cd ../main-stack
-cp terraform.tfvars.example terraform.tfvars && nano terraform.tfvars
-cp backend.hcl.example backend.hcl && nano backend.hcl
-terraform init -backend-config=backend.hcl
-terraform plan
-terraform apply
-```
+Guia completo, com secrets e IAM: [docs/00-do-zero.md](../docs/00-do-zero.md#passo-6-rodar-a-pipeline). Onde achar cada valor dos secrets: [passo 4.1](../docs/00-do-zero.md#41-onde-achar-cada-parâmetro).
 
-Onde achar `tenancy_ocid`, `user_ocid`, `fingerprint`, `region`, `compartment_ocid` e o `namespace` do `backend.hcl`: [guia do zero, passo 4.1](../docs/00-do-zero.md#41-onde-achar-cada-parâmetro).
+### Criar só a rede primeiro
 
-### Criar só a rede primeiro (opcional)
+Use **scope = `network`** nas linhas 2 e 3. O plan/apply fica limitado a 9 recursos: VCN, Internet Gateway, NAT Gateway, as 2 route tables, as 2 security lists e as 2 sub-redes. Depois rode `iac/main-stack` + `apply` com **scope = `all`** para criar o Bastion, os nós e os agendamentos.
 
-Para validar credenciais e rede antes das VMs, aplique apenas os recursos do `network.tf`:
+### Mudar parâmetros
 
-```bash
-cd iac/main-stack
-terraform apply \
-  -target=oci_core_vcn.k8s_vcn \
-  -target=oci_core_internet_gateway.k8s_ig \
-  -target=oci_core_nat_gateway.k8s_nat_gw \
-  -target=oci_core_route_table.k8s_public_rt \
-  -target=oci_core_route_table.k8s_private_rt \
-  -target=oci_core_security_list.bastion_sl \
-  -target=oci_core_security_list.k8s_private_sl \
-  -target=oci_core_subnet.bastion_subnet \
-  -target=oci_core_subnet.k8s_private_subnet
-```
+- Tamanho do cluster, horários, versão do Kubernetes: altere o `default` em `main-stack/variables.tf`, faça push (roda um `plan` automático) e depois `apply` pelo Run workflow.
+- IP do SSH e tags: **Settings → Secrets and variables → Actions → Variables** (`BASTION_ALLOWED_CIDR`, `TAG_*`).
 
-Depois, um `terraform apply` sem `-target` cria o resto (Bastion, nós e agendamentos).
-
-Permissões IAM (grupo `TerraformGroup` no Identity Domain **Default**) e secrets: veja o [guia do zero](../docs/00-do-zero.md#passo-3-iam--grupo-usuário-e-política).
+Os arquivos `terraform.tfvars.example` e `backend.hcl.example` não fazem parte do fluxo: só documentam as variáveis que a pipeline preenche.
 
 ## Limpeza
 
-```bash
-bash iac/scripts/destroy-all.sh                         # destroy da main-stack + órfãos do projeto
-bash iac/scripts/destroy-all.sh --include-state-bucket  # também apaga o bucket do state
-```
+| Quero | Como |
+| :--- | :--- |
+| Apagar rede, VMs e agendamentos | Run workflow → `iac/main-stack`, marque **destroy** e digite `iac/main-stack` em *confirm_destroy_path* |
+| Apagar também o bucket do state | depois do destroy acima, pelo console: [remote-backend-stack/README.md](remote-backend-stack/README.md#apagar-o-bucket-só-no-fim-de-tudo) |
 
-O script só toca em `srv-bst-01`, `srv-k8s-NN`, `k8s-vcn`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state. Outros recursos do compartimento não são afetados.
+O `scripts/destroy-all.sh` é só para emergência (state perdido ou corrompido, recursos órfãos): ele roda fora da pipeline e só toca em `srv-bst-01`, `srv-k8s-NN`, `k8s-vcn`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state.
