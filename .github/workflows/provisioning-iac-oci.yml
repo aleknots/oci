@@ -98,7 +98,23 @@ jobs:
       - id: check
         env:
           HAS_TENANCY: ${{ secrets.OCI_TENANCY_OCID != '' }}
+          # Nomes que a pipeline lê de Variables; se estiverem em Secrets, são ignorados
+          VARS_AS_SECRETS: >-
+            ${{ format('{0}{1}{2}{3}{4}',
+            secrets.APPLY_MAX_ATTEMPTS != '' && 'APPLY_MAX_ATTEMPTS ' || '',
+            secrets.APPLY_RETRY_WAIT != '' && 'APPLY_RETRY_WAIT ' || '',
+            secrets.K8S_AD != '' && 'K8S_AD ' || '',
+            secrets.BASTION_ALLOWED_CIDR != '' && 'BASTION_ALLOWED_CIDR ' || '',
+            secrets.TF_STATE_BUCKET != '' && 'TF_STATE_BUCKET ' || '') }}
+          MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
+          RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
         run: |
+          if [ -n "${VARS_AS_SECRETS// /}" ]; then
+            echo "::warning::Estes nomes estão em Secrets, mas a pipeline os lê de Variables e vai ignorá-los: ${VARS_AS_SECRETS}. Crie-os na aba Variables (Settings > Secrets and variables > Actions) e apague os secrets."
+          fi
+          if [ $((MAX_ATTEMPTS * RETRY_WAIT)) -gt 4800 ]; then
+            echo "::warning::APPLY_MAX_ATTEMPTS ($MAX_ATTEMPTS) x APPLY_RETRY_WAIT (${RETRY_WAIT}s) passa de 80 minutos; o job tem limite de 90 e pode ser cortado no meio."
+          fi
           if [ "$HAS_TENANCY" = "true" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
