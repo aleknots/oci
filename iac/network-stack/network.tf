@@ -1,9 +1,9 @@
 # Virtual Cloud Network (VCN)
-resource "oci_core_vcn" "k8s_vcn" {
+resource "oci_core_vcn" "lab_vcn" {
   cidr_block     = "10.0.0.0/16"
   compartment_id = var.compartment_ocid
-  display_name   = "k8s-vcn"
-  dns_label      = "k8svcn"
+  display_name   = "lab-vcn"
+  dns_label      = "labvcn"
 
   freeform_tags = local.network_tags
   defined_tags  = local.defined_tags
@@ -18,10 +18,10 @@ resource "oci_core_vcn" "k8s_vcn" {
 # ------------------------------------------------------------------------------
 
 # Internet Gateway (para a Subnet Pública onde fica o Bastion)
-resource "oci_core_internet_gateway" "k8s_ig" {
+resource "oci_core_internet_gateway" "lab_igw" {
   compartment_id = var.compartment_ocid
-  display_name   = "k8s-internet-gateway"
-  vcn_id         = oci_core_vcn.k8s_vcn.id
+  display_name   = "lab-igw"
+  vcn_id         = oci_core_vcn.lab_vcn.id
   enabled        = true
 
   freeform_tags = local.network_tags
@@ -32,11 +32,11 @@ resource "oci_core_internet_gateway" "k8s_ig" {
   }
 }
 
-# NAT Gateway (para a Subnet Privada onde ficam os nós do K8s)
-resource "oci_core_nat_gateway" "k8s_nat_gw" {
+# NAT Gateway (saída para a internet da Subnet Privada)
+resource "oci_core_nat_gateway" "lab_natgw" {
   compartment_id = var.compartment_ocid
-  display_name   = "k8s-nat-gateway"
-  vcn_id         = oci_core_vcn.k8s_vcn.id
+  display_name   = "lab-natgw"
+  vcn_id         = oci_core_vcn.lab_vcn.id
 
   freeform_tags = local.network_tags
   defined_tags  = local.defined_tags
@@ -50,16 +50,16 @@ resource "oci_core_nat_gateway" "k8s_nat_gw" {
 # ROUTE TABLES
 # ------------------------------------------------------------------------------
 
-# Tabela de Roteamento Pública (Bastion)
-resource "oci_core_route_table" "k8s_public_rt" {
+# Tabela de Roteamento Pública (saída/entrada via Internet Gateway)
+resource "oci_core_route_table" "public_rt" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.k8s_vcn.id
-  display_name   = "k8s-public-route-table"
+  vcn_id         = oci_core_vcn.lab_vcn.id
+  display_name   = "lab-public-rt"
 
   route_rules {
     destination       = "0.0.0.0/0"
     destination_type  = "CIDR_BLOCK"
-    network_entity_id = oci_core_internet_gateway.k8s_ig.id
+    network_entity_id = oci_core_internet_gateway.lab_igw.id
   }
 
   freeform_tags = local.network_tags
@@ -70,16 +70,16 @@ resource "oci_core_route_table" "k8s_public_rt" {
   }
 }
 
-# Tabela de Roteamento Privada (Cluster K8s -> Tráfego de Saída via NAT Gateway)
-resource "oci_core_route_table" "k8s_private_rt" {
+# Tabela de Roteamento Privada (saída via NAT Gateway)
+resource "oci_core_route_table" "private_rt" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.k8s_vcn.id
-  display_name   = "k8s-private-route-table"
+  vcn_id         = oci_core_vcn.lab_vcn.id
+  display_name   = "lab-private-rt"
 
   route_rules {
     destination       = "0.0.0.0/0"
     destination_type  = "CIDR_BLOCK"
-    network_entity_id = oci_core_nat_gateway.k8s_nat_gw.id
+    network_entity_id = oci_core_nat_gateway.lab_natgw.id
   }
 
   freeform_tags = local.network_tags
@@ -94,11 +94,11 @@ resource "oci_core_route_table" "k8s_private_rt" {
 # SECURITY LISTS (FIREWALL)
 # ------------------------------------------------------------------------------
 
-# Firewall da Subnet Pública (Bastion)
-resource "oci_core_security_list" "bastion_sl" {
+# Firewall da Subnet Pública (jump server / Bastion)
+resource "oci_core_security_list" "public_sl" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.k8s_vcn.id
-  display_name   = "bastion-security-list"
+  vcn_id         = oci_core_vcn.lab_vcn.id
+  display_name   = "lab-public-sl"
 
   egress_security_rules {
     destination = "0.0.0.0/0"
@@ -132,11 +132,11 @@ resource "oci_core_security_list" "bastion_sl" {
   }
 }
 
-# Firewall da Subnet Privada (Cluster K8s - 100% Isolado da Internet Direta)
-resource "oci_core_security_list" "k8s_private_sl" {
+# Firewall da Subnet Privada (VMs internas, ex.: nós K8s; sem entrada da internet)
+resource "oci_core_security_list" "private_sl" {
   compartment_id = var.compartment_ocid
-  vcn_id         = oci_core_vcn.k8s_vcn.id
-  display_name   = "k8s-private-security-list"
+  vcn_id         = oci_core_vcn.lab_vcn.id
+  display_name   = "lab-private-sl"
 
   egress_security_rules {
     destination = "0.0.0.0/0"
@@ -163,15 +163,15 @@ resource "oci_core_security_list" "k8s_private_sl" {
 # SUBNETS
 # ------------------------------------------------------------------------------
 
-# Subnet Pública (Bastion Host)
-resource "oci_core_subnet" "bastion_subnet" {
+# Subnet Pública (jump server / Bastion)
+resource "oci_core_subnet" "public_subnet" {
   cidr_block        = "10.0.1.0/24"
   compartment_id    = var.compartment_ocid
-  vcn_id            = oci_core_vcn.k8s_vcn.id
-  display_name      = "bastion-public-subnet"
-  dns_label         = "bastionsubnet"
-  security_list_ids = [oci_core_security_list.bastion_sl.id]
-  route_table_id    = oci_core_route_table.k8s_public_rt.id
+  vcn_id            = oci_core_vcn.lab_vcn.id
+  display_name      = "lab-public-subnet"
+  dns_label         = "public"
+  security_list_ids = [oci_core_security_list.public_sl.id]
+  route_table_id    = oci_core_route_table.public_rt.id
 
   freeform_tags = merge(local.network_tags, { Tier = "public" })
   defined_tags  = local.defined_tags
@@ -181,16 +181,16 @@ resource "oci_core_subnet" "bastion_subnet" {
   }
 }
 
-# Subnet Privada (Cluster K8s Master e Workers)
-resource "oci_core_subnet" "k8s_private_subnet" {
+# Subnet Privada (VMs internas: control plane e workers do K8s)
+resource "oci_core_subnet" "private_subnet" {
   cidr_block                 = "10.0.2.0/24"
   compartment_id             = var.compartment_ocid
-  vcn_id                     = oci_core_vcn.k8s_vcn.id
-  display_name               = "k8s-private-subnet"
-  dns_label                  = "k8sprivate"
+  vcn_id                     = oci_core_vcn.lab_vcn.id
+  display_name               = "lab-private-subnet"
+  dns_label                  = "private"
   prohibit_public_ip_on_vnic = true # Garante que NENHUMA VM nesta subnet receba IP Público!
-  security_list_ids          = [oci_core_security_list.k8s_private_sl.id]
-  route_table_id             = oci_core_route_table.k8s_private_rt.id
+  security_list_ids          = [oci_core_security_list.private_sl.id]
+  route_table_id             = oci_core_route_table.private_rt.id
 
   freeform_tags = merge(local.network_tags, { Tier = "private" })
   defined_tags  = local.defined_tags

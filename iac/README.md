@@ -53,4 +53,4 @@ Sempre na ordem inversa da criação:
 | Apagar também a rede | depois do anterior: `iac/network-stack`, marque **destroy** e digite `iac/network-stack` |
 | Apagar também o bucket do state | depois dos dois, pelo console: [remote-backend-stack/README.md](remote-backend-stack/README.md#apagar-o-bucket-só-no-fim-de-tudo) |
 
-O `scripts/destroy-all.sh` é só para emergência (state perdido ou corrompido, recursos órfãos): ele roda fora da pipeline e só toca em `srv-bst-01`, `srv-k8s-NN`, `k8s-vcn`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state.
+O `scripts/destroy-all.sh` é só para emergência (state perdido ou corrompido, recursos órfãos): ele roda fora da pipeline e só toca em `srv-bst-01`, `srv-k8s-NN`, `lab-vcn`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state.

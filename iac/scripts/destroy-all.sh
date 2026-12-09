@@ -8,7 +8,7 @@
 #   bash iac/scripts/destroy-all.sh --yes                   # não pede confirmação
 #
 # Segurança: só toca em recursos com os nomes criados por este projeto
-#   (VMs srv-bst-01 / srv-k8s-NN, VCN k8s-vcn, agendamentos sched-*-vms-*, política
+#   (VMs srv-bst-01 / srv-k8s-NN, VCN lab-vcn, agendamentos sched-*-vms-*, política
 #   resource-scheduler-k8s-policy e, se pedido, o bucket do state). Nada mais do compartimento é afetado.
 #
 # Pré-requisitos: terraform >= 1.12, python3, iac/main-stack/terraform.tfvars e iac/main-stack/backend.hcl.
@@ -42,7 +42,7 @@ if [ ! -f "$TFVARS" ]; then
   exit 1
 fi
 
-echo "⚠️  Isto vai destruir as VMs, a rede k8s-vcn e os agendamentos deste projeto na OCI."
+echo "⚠️  Isto vai destruir as VMs, a rede lab-vcn e os agendamentos deste projeto na OCI."
 [ "$INCLUDE_BUCKET" = true ] && echo "⚠️  E também o BUCKET DO STATE, com todo o histórico."
 if [ "$ASSUME_YES" != true ]; then
   read -r -p "Digite DESTRUIR para continuar: " answer
@@ -135,7 +135,7 @@ while targets:
     targets = [i for i in targets if compute.get_instance(i.id).data.lifecycle_state != "TERMINATED"]
 
 # VCN do projeto e seus filhos
-for vcn in net.list_vcns(compartment_id=comp, display_name="k8s-vcn").data:
+for vcn in net.list_vcns(compartment_id=comp, display_name="lab-vcn").data:
     if vcn.lifecycle_state != "AVAILABLE":
         continue
     print(f"   -> VCN {vcn.display_name}")

@@ -25,15 +25,15 @@ data "terraform_remote_state" "network" {
   # Sem a network-stack aplicada, os outputs vêm nulos e a precondition do
   # Bastion (main.tf) explica o que fazer, em vez de um erro genérico.
   defaults = {
-    vcn_id                = null
-    bastion_subnet_id     = null
-    k8s_private_subnet_id = null
+    vcn_id            = null
+    public_subnet_id  = null
+    private_subnet_id = null
   }
 }
 
 locals {
-  vcn_id                = data.terraform_remote_state.network.outputs.vcn_id
-  bastion_subnet_id     = data.terraform_remote_state.network.outputs.bastion_subnet_id
-  k8s_private_subnet_id = data.terraform_remote_state.network.outputs.k8s_private_subnet_id
-  network_ready         = local.vcn_id != null && local.bastion_subnet_id != null && local.k8s_private_subnet_id != null
+  vcn_id            = data.terraform_remote_state.network.outputs.vcn_id
+  public_subnet_id  = data.terraform_remote_state.network.outputs.public_subnet_id
+  private_subnet_id = data.terraform_remote_state.network.outputs.private_subnet_id
+  network_ready     = local.vcn_id != null && local.public_subnet_id != null && local.private_subnet_id != null
 }

@@ -91,7 +91,7 @@ resource "oci_core_instance" "srv_bst_01" {
   defined_tags  = local.defined_tags
 
   create_vnic_details {
-    subnet_id        = local.bastion_subnet_id
+    subnet_id        = local.public_subnet_id
     assign_public_ip = true
     display_name     = "vnic-srv-bst-01"
     hostname_label   = "srv-bst-01"
@@ -143,7 +143,7 @@ resource "oci_core_instance" "srv_k8s_01" {
   }
 
   create_vnic_details {
-    subnet_id        = local.k8s_private_subnet_id
+    subnet_id        = local.private_subnet_id
     assign_public_ip = false # 100% privado
     display_name     = "vnic-srv-k8s-01"
     hostname_label   = "srv-k8s-01"
@@ -209,7 +209,7 @@ resource "oci_core_instance" "srv_k8s_worker" {
   }
 
   create_vnic_details {
-    subnet_id        = local.k8s_private_subnet_id
+    subnet_id        = local.private_subnet_id
     assign_public_ip = false # 100% privado
     display_name     = "vnic-srv-k8s-0${count.index + 2}"
     hostname_label   = "srv-k8s-0${count.index + 2}"

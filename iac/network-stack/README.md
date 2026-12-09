@@ -4,14 +4,14 @@ Cria a rede onde ficam o Bastion e o cluster. Tudo Always Free (VCN, gateways e 
 
 | Recurso | Nome | Detalhe |
 | :--- | :--- | :--- |
-| VCN | `k8s-vcn` | `10.0.0.0/16` |
-| Internet Gateway | `k8s-internet-gateway` | entrada/saída da sub-rede pública |
-| NAT Gateway | `k8s-nat-gateway` | saída para a internet da sub-rede privada (pacotes, imagens) |
-| Route tables | `k8s-public-route-table` / `k8s-private-route-table` | pública → IGW; privada → NAT |
-| Security list | `bastion-security-list` | SSH (22) só de `bastion_allowed_cidr`, ping liberado |
-| Security list | `k8s-private-security-list` | todo tráfego interno da VCN (`10.0.0.0/16`) |
-| Sub-rede pública | `bastion-public-subnet` | `10.0.1.0/24` |
-| Sub-rede privada | `k8s-private-subnet` | `10.0.2.0/24`, sem IP público |
+| VCN | `lab-vcn` | `10.0.0.0/16` |
+| Internet Gateway | `lab-igw` | entrada/saída da sub-rede pública |
+| NAT Gateway | `lab-natgw` | saída para a internet da sub-rede privada (pacotes, imagens) |
+| Route tables | `lab-public-rt` / `lab-private-rt` | pública → IGW; privada → NAT |
+| Security list | `lab-public-sl` | SSH (22) só de `bastion_allowed_cidr`, ping liberado |
+| Security list | `lab-private-sl` | todo tráfego interno da VCN (`10.0.0.0/16`) |
+| Sub-rede pública | `lab-public-subnet` | `10.0.1.0/24` |
+| Sub-rede privada | `lab-private-subnet` | `10.0.2.0/24`, sem IP público |
 
 State próprio no bucket: `network-stack/terraform.tfstate`.
 
@@ -38,5 +38,5 @@ A `main-stack` lê estes outputs com `terraform_remote_state`. Renomear ou remov
 | Output | Uso |
 | :--- | :--- |
 | `vcn_id`, `vcn_cidr` | VCN |
-| `bastion_subnet_id`, `bastion_subnet_cidr` | sub-rede do Bastion |
-| `k8s_private_subnet_id`, `k8s_private_subnet_cidr` | sub-rede dos nós |
+| `public_subnet_id`, `public_subnet_cidr` | sub-rede pública (Bastion) |
+| `private_subnet_id`, `private_subnet_cidr` | sub-rede privada (nós K8s e demais VMs internas) |

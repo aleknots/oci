@@ -2,31 +2,31 @@
 # Renomear ou remover um output aqui quebra a main-stack.
 
 output "vcn_id" {
-  description = "OCID da VCN k8s-vcn"
-  value       = oci_core_vcn.k8s_vcn.id
+  description = "OCID da VCN lab-vcn"
+  value       = oci_core_vcn.lab_vcn.id
 }
 
 output "vcn_cidr" {
   description = "CIDR da VCN"
-  value       = oci_core_vcn.k8s_vcn.cidr_block
+  value       = oci_core_vcn.lab_vcn.cidr_block
 }
 
-output "bastion_subnet_id" {
+output "public_subnet_id" {
   description = "OCID da sub-rede pública do Bastion"
-  value       = oci_core_subnet.bastion_subnet.id
+  value       = oci_core_subnet.public_subnet.id
 }
 
-output "bastion_subnet_cidr" {
+output "public_subnet_cidr" {
   description = "CIDR da sub-rede pública do Bastion"
-  value       = oci_core_subnet.bastion_subnet.cidr_block
+  value       = oci_core_subnet.public_subnet.cidr_block
 }
 
-output "k8s_private_subnet_id" {
+output "private_subnet_id" {
   description = "OCID da sub-rede privada dos nós Kubernetes"
-  value       = oci_core_subnet.k8s_private_subnet.id
+  value       = oci_core_subnet.private_subnet.id
 }
 
-output "k8s_private_subnet_cidr" {
+output "private_subnet_cidr" {
   description = "CIDR da sub-rede privada dos nós Kubernetes"
-  value       = oci_core_subnet.k8s_private_subnet.cidr_block
+  value       = oci_core_subnet.private_subnet.cidr_block
 }
