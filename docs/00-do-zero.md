@@ -324,6 +324,8 @@ No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run 
 | 2 | `iac/main-stack` | `plan` | 1 min | mostra o que será criado (cerca de 14 recursos); nada é criado |
 | 3 | `iac/main-stack` | `apply` | 3 min | cria rede, Bastion, 2 nós e agendamentos |
 
+**Quer criar só a rede primeiro?** Nas linhas 2 e 3, escolha **scope = `network`**: o plan/apply fica limitado à VCN, gateways, rotas, security lists e sub-redes. Depois rode de novo `iac/main-stack` + `apply` com **scope = `all`** para criar o Bastion, os nós e os agendamentos.
+
 Ao final do passo 3, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 
 Depois disso, todo `git push` que altere `iac/**` roda só um **plan** (nunca cria nada sozinho).

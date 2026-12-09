@@ -4,6 +4,7 @@ name: Terraform OCI (Plan, Apply, Destroy)
 #   1) Run workflow -> target_stack = iac/remote-backend-stack, action = apply  (cria o bucket do state)
 #   2) Run workflow -> target_stack = iac/main-stack,           action = plan   (confira o plano)
 #   3) Run workflow -> target_stack = iac/main-stack,           action = apply  (cria VCN, bastion e nós K8s)
+# Opcional: scope = network no passo 2/3 cria só a rede (VCN, gateways, rotas, security lists, sub-redes).
 # Em push/PR que altere iac/**, roda apenas o PLAN da main-stack.
 
 on:
@@ -35,6 +36,14 @@ on:
         options:
           - 'plan'
           - 'apply'
+      scope:
+        description: 'Escopo do plan/apply na main-stack (network = só VCN, gateways, rotas, security lists e sub-redes)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - 'all'
+          - 'network'
       destroy:
         description: 'Destroy (apenas iac/main-stack)'
         required: false
@@ -263,6 +272,26 @@ jobs:
           terraform state list
 
       # ---------------- comandos comuns ----------------
+      - name: Definir escopo (all ou network)
+        if: env.TARGET == 'iac/main-stack' && inputs.scope == 'network'
+        run: |
+          set -euo pipefail
+          targets=(
+            oci_core_vcn.k8s_vcn
+            oci_core_internet_gateway.k8s_ig
+            oci_core_nat_gateway.k8s_nat_gw
+            oci_core_route_table.k8s_public_rt
+            oci_core_route_table.k8s_private_rt
+            oci_core_security_list.bastion_sl
+            oci_core_security_list.k8s_private_sl
+            oci_core_subnet.bastion_subnet
+            oci_core_subnet.k8s_private_subnet
+          )
+          args=""
+          for t in "${targets[@]}"; do args="$args -target=$t"; done
+          echo "TF_SCOPE_ARGS=$args" >> "$GITHUB_ENV"
+          echo "::notice::Escopo network: plan/apply limitados a ${#targets[@]} recursos de rede."
+
       - name: Terraform fmt e validate
         working-directory: ${{ env.TARGET }}
         run: |
@@ -272,20 +301,24 @@ jobs:
       - name: Terraform Plan
         if: github.event_name != 'workflow_dispatch' || (inputs.target_action == 'plan' && inputs.destroy != true)
         working-directory: ${{ env.TARGET }}
-        run: terraform plan -no-color
+        run: terraform plan -no-color ${TF_SCOPE_ARGS:-}
 
       - name: Terraform Apply
         if: github.event_name == 'workflow_dispatch' && inputs.target_action == 'apply' && inputs.destroy != true
         working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail
-          terraform apply -auto-approve -no-color
+          # shellcheck disable=SC2086 # TF_SCOPE_ARGS precisa ser dividido em vários -target
+          terraform apply -auto-approve -no-color ${TF_SCOPE_ARGS:-}
           {
             echo "### Outputs de \`$TARGET\`"
             echo '```'
             terraform output -no-color
             echo '```'
-            if [ "$TARGET" = "iac/main-stack" ]; then
+            if [ -n "${TF_SCOPE_ARGS:-}" ]; then
+              echo "### Próximos passos"
+              echo "Só a rede foi criada. Para criar Bastion, nós e agendamentos: Run workflow > iac/main-stack > apply > scope = all."
+            elif [ "$TARGET" = "iac/main-stack" ]; then
               echo "### Próximos passos"
               echo "1. Aguarde ~10 minutos: o Kubernetes está sendo instalado nas VMs pelo cloud-init."
               echo "2. Rode no seu computador o comando do output \`kubernetes_status_command\` (precisa da chave SSH privada que combina com o secret SSH_PUBLIC_KEY)."
