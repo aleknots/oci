@@ -4,6 +4,13 @@ resource "oci_core_vcn" "k8s_vcn" {
   compartment_id = var.compartment_ocid
   display_name   = "k8s-vcn"
   dns_label      = "k8svcn"
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # ------------------------------------------------------------------------------
@@ -16,6 +23,13 @@ resource "oci_core_internet_gateway" "k8s_ig" {
   display_name   = "k8s-internet-gateway"
   vcn_id         = oci_core_vcn.k8s_vcn.id
   enabled        = true
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # NAT Gateway (para a Subnet Privada onde ficam os nós do K8s)
@@ -23,6 +37,13 @@ resource "oci_core_nat_gateway" "k8s_nat_gw" {
   compartment_id = var.compartment_ocid
   display_name   = "k8s-nat-gateway"
   vcn_id         = oci_core_vcn.k8s_vcn.id
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # ------------------------------------------------------------------------------
@@ -40,6 +61,13 @@ resource "oci_core_route_table" "k8s_public_rt" {
     destination_type  = "CIDR_BLOCK"
     network_entity_id = oci_core_internet_gateway.k8s_ig.id
   }
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # Tabela de Roteamento Privada (Cluster K8s -> Tráfego de Saída via NAT Gateway)
@@ -52,6 +80,13 @@ resource "oci_core_route_table" "k8s_private_rt" {
     destination       = "0.0.0.0/0"
     destination_type  = "CIDR_BLOCK"
     network_entity_id = oci_core_nat_gateway.k8s_nat_gw.id
+  }
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
   }
 }
 
@@ -88,6 +123,13 @@ resource "oci_core_security_list" "bastion_sl" {
     source    = "0.0.0.0/0"
     stateless = false
   }
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # Firewall da Subnet Privada (Cluster K8s - 100% Isolado da Internet Direta)
@@ -108,6 +150,13 @@ resource "oci_core_security_list" "k8s_private_sl" {
     source    = "10.0.0.0/16"
     stateless = false
   }
+
+  freeform_tags = local.network_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # ------------------------------------------------------------------------------
@@ -123,6 +172,13 @@ resource "oci_core_subnet" "bastion_subnet" {
   dns_label         = "bastionsubnet"
   security_list_ids = [oci_core_security_list.bastion_sl.id]
   route_table_id    = oci_core_route_table.k8s_public_rt.id
+
+  freeform_tags = merge(local.network_tags, { Tier = "public" })
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }
 
 # Subnet Privada (Cluster K8s Master e Workers)
@@ -135,4 +191,11 @@ resource "oci_core_subnet" "k8s_private_subnet" {
   prohibit_public_ip_on_vnic = true # Garante que NENHUMA VM nesta subnet receba IP Público!
   security_list_ids          = [oci_core_security_list.k8s_private_sl.id]
   route_table_id             = oci_core_route_table.k8s_private_rt.id
+
+  freeform_tags = merge(local.network_tags, { Tier = "private" })
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }

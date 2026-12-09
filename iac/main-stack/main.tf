@@ -87,12 +87,16 @@ resource "oci_core_instance" "srv_bst_01" {
   display_name        = "srv-bst-01"
   shape               = var.bastion_shape
 
+  freeform_tags = merge(local.compute_tags, { Role = "bastion" })
+  defined_tags  = local.defined_tags
+
   create_vnic_details {
     subnet_id        = oci_core_subnet.bastion_subnet.id
     assign_public_ip = true
     display_name     = "vnic-srv-bst-01"
     hostname_label   = "srv-bst-01"
     private_ip       = "10.0.1.5"
+    freeform_tags    = merge(local.network_tags, { Role = "bastion" })
   }
 
   source_details {
@@ -107,7 +111,8 @@ resource "oci_core_instance" "srv_bst_01" {
 
   lifecycle {
     # A Oracle publica imagens novas todo mês: sem isto, cada plan recriaria as VMs.
-    ignore_changes = [source_details[0].source_id, metadata]
+    # Oracle-Tags: tags automáticas da OCI (veja tags.tf).
+    ignore_changes = [source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
 
     precondition {
       condition     = length(data.oci_core_images.srv_bst_image.images) > 0
@@ -125,6 +130,9 @@ resource "oci_core_instance" "srv_k8s_01" {
   display_name        = "srv-k8s-01"
   shape               = var.instance_shape
 
+  freeform_tags = merge(local.compute_tags, { Role = "k8s-control-plane" })
+  defined_tags  = local.defined_tags
+
   shape_config {
     ocpus         = var.master_ocpus
     memory_in_gbs = var.master_memory_in_gbs
@@ -136,6 +144,7 @@ resource "oci_core_instance" "srv_k8s_01" {
     display_name     = "vnic-srv-k8s-01"
     hostname_label   = "srv-k8s-01"
     private_ip       = local.master_ip
+    freeform_tags    = merge(local.network_tags, { Role = "k8s-control-plane" })
   }
 
   source_details {
@@ -159,7 +168,7 @@ resource "oci_core_instance" "srv_k8s_01" {
 
   lifecycle {
     # Imagem nova ou script novo não recriam o nó (o cloud-init só roda na criação).
-    ignore_changes = [source_details[0].source_id, metadata]
+    ignore_changes = [source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
 
     # Trava de custo: impede que o plan crie mais do que o Always Free cobre.
     precondition {
@@ -187,6 +196,9 @@ resource "oci_core_instance" "srv_k8s_worker" {
   display_name        = "srv-k8s-0${count.index + 2}"
   shape               = var.instance_shape
 
+  freeform_tags = merge(local.compute_tags, { Role = "k8s-worker" })
+  defined_tags  = local.defined_tags
+
   shape_config {
     ocpus         = var.worker_ocpus
     memory_in_gbs = var.worker_memory_in_gbs
@@ -198,6 +210,7 @@ resource "oci_core_instance" "srv_k8s_worker" {
     display_name     = "vnic-srv-k8s-0${count.index + 2}"
     hostname_label   = "srv-k8s-0${count.index + 2}"
     private_ip       = "10.0.2.1${count.index + 2}"
+    freeform_tags    = merge(local.network_tags, { Role = "k8s-worker" })
   }
 
   source_details {
@@ -220,6 +233,6 @@ resource "oci_core_instance" "srv_k8s_worker" {
   )
 
   lifecycle {
-    ignore_changes = [source_details[0].source_id, metadata]
+    ignore_changes = [source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
   }
 }

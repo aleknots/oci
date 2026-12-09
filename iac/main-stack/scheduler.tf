@@ -13,6 +13,13 @@ resource "oci_resource_scheduler_schedule" "start_instances_schedule" {
   recurrence_details = var.scheduler_start_cron
   local_time_zone    = var.scheduler_time_zone
 
+  freeform_tags = merge(local.scheduler_tags, { Action = "start" })
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
+
   resources {
     id = oci_core_instance.srv_bst_01.id
   }
@@ -39,6 +46,13 @@ resource "oci_resource_scheduler_schedule" "stop_instances_schedule" {
   recurrence_type    = "CRON"
   recurrence_details = var.scheduler_stop_cron
   local_time_zone    = var.scheduler_time_zone
+
+  freeform_tags = merge(local.scheduler_tags, { Action = "stop" })
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 
   resources {
     id = oci_core_instance.srv_bst_01.id
@@ -75,4 +89,11 @@ resource "oci_identity_policy" "scheduler_policy" {
   name           = "resource-scheduler-k8s-policy"
   description    = "Permite que os agendamentos do Resource Scheduler liguem e desliguem as VMs do lab k8s"
   statements     = local.scheduler_policy_statements
+
+  freeform_tags = local.iam_tags
+  defined_tags  = local.defined_tags
+
+  lifecycle {
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+  }
 }

@@ -6,3 +6,10 @@ private_key_path = "~/.oci/oci_api_key.pem"
 compartment_ocid = "ocid1.compartment.oc1..aaaaaaaaxxxxxx" # pode ser o OCID da tenancy (root)
 region           = "us-ashburn-1"
 bucket_name      = "iac-tfstate-bucket"
+
+# Tags (use os mesmos valores da main-stack)
+project     = "k8s-lab"
+environment = "lab"
+owner       = "seu-usuario-github"
+cost_center = "always-free"
+repository  = "seu-usuario-github/oci"

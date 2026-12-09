@@ -18,6 +18,7 @@ Cria a rede, um **Bastion Host** e **2 nós ARM**, e instala o **Kubernetes** au
 | `main.tf` | escolha de AD e imagem, as 3 VMs e a trava do Always Free |
 | `templates/k8s-node.sh.tftpl` | script do cloud-init que instala containerd + kubeadm e cria o cluster |
 | `scheduler.tf` | agendamentos liga/desliga e a política opcional |
+| `tags.tf` | tags padrão (freeform) aplicadas em todos os recursos e defined tags opcionais |
 | `variables.tf` / `outputs.tf` | parâmetros e saídas |
 
 ## Como o Kubernetes é instalado
@@ -51,6 +52,10 @@ O script roda **só na criação**. Mudar o script, a versão do Kubernetes ou a
 | `enable_resource_scheduler` | `true` | agendamento liga/desliga |
 | `scheduler_start_cron` / `scheduler_stop_cron` | `30 8 * * *` / `30 18 * * *` | horário em `scheduler_time_zone` |
 | `create_scheduler_policy` | `false` | `true` cria uma política restrita aos 2 agendamentos (exige `manage policies` para o grupo) |
+| `project` / `environment` / `owner` / `cost_center` | `k8s-lab` / `lab` / `unassigned` / `always-free` | tags padrão; na pipeline: variables `TAG_*` (o `owner` vira o dono do repositório) |
+| `repository` | `""` | tag `Repository`; a pipeline preenche com `owner/repo` |
+| `extra_tags` | `{}` | freeform tags adicionais |
+| `defined_tags` | `{}` | defined tags `{ "Namespace.Chave" = "valor" }`; exige Tag Namespace criado antes ([guia, passo 3.4](../../docs/00-do-zero.md#34-tags)) |
 
 > 1 nó só, com 2 OCPUs / 12 GB (o control plane também roda pods)? `worker_count = 0`, `master_ocpus = 2`, `master_memory_in_gbs = 12` e, no master, `kubectl taint nodes srv-k8s-01 node-role.kubernetes.io/control-plane-`.
 

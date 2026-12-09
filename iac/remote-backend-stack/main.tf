@@ -12,7 +12,13 @@ resource "oci_objectstorage_bucket" "tf_state_bucket" {
   storage_tier   = "Standard"
   versioning     = "Enabled" # guarda versões antigas do state: dá para voltar se algo corromper
 
+  freeform_tags = merge(local.common_tags, { Component = "terraform-state" })
+  defined_tags  = local.defined_tags
+
   lifecycle {
+    # Oracle-Tags: tags automáticas da OCI (CreatedBy / CreatedOn)
+    ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+
     # O bucket guarda o state de toda a infraestrutura: não deixe um destroy acidental apagá-lo.
     # Para destruir de propósito, mude para false (veja o README desta stack).
     prevent_destroy = true

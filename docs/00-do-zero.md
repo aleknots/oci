@@ -155,6 +155,50 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 
 `'Default'/` é o nome do domínio onde está o grupo.
 
+### 3.4 Tags
+
+Em ambiente corporativo todo recurso tem dono, centro de custo e origem. As tags servem para filtrar no console, ratear custo (**Billing & Cost Management** → **Cost Analysis** agrupa por tag) e saber o que é gerenciado pelo Terraform (e não deve ser mexido à mão).
+
+**Tags que o Terraform aplica sozinho** (freeform tags, não exigem nada criado antes):
+
+| Chave | Valor padrão | Variável | Onde |
+| :--- | :--- | :--- | :--- |
+| `Project` | `k8s-lab` | `project` | todos |
+| `Environment` | `lab` (`lab`/`dev`/`staging`/`prod`) | `environment` | todos |
+| `Owner` | na pipeline: seu usuário do GitHub; local: `unassigned` | `owner` | todos |
+| `CostCenter` | `always-free` | `cost_center` | todos |
+| `ManagedBy` | `terraform` | fixo | todos |
+| `Stack` | `main-stack` / `remote-backend-stack` | fixo | todos |
+| `Repository` | na pipeline: `owner/repo` do GitHub | `repository` | todos |
+| `Component` | `network`, `compute`, `scheduler`, `iam`, `terraform-state` | fixo | por tipo |
+| `Role` | `bastion`, `k8s-control-plane`, `k8s-worker` | fixo | VMs e VNICs |
+| `Tier` | `public` / `private` | fixo | subnets |
+| `Action` | `start` / `stop` | fixo | agendamentos |
+
+Tags extras: `extra_tags = { Team = "sre" }` no `terraform.tfvars`. Chaves só com letras, números, `_` e `-` (sem espaço nem ponto).
+
+**Tags nos recursos criados à mão** (grupo, usuário e política deste passo 3): o Terraform não os gerencia, então marque-os no console para manter o padrão:
+
+- **Política**: na tela *Create Policy*, seção **Tags** (embaixo do Policy Builder). Numa política já criada: abra-a → aba **Tags** → **Add tags**.
+- **Usuário** `svc_terraform`: página do usuário → aba **Tags**.
+- **Grupo** `TerraformGroup`: página do grupo → aba **Tags**.
+
+Use **Tag namespace** = *None (add a free-form tag)* e as mesmas chaves: `Project = k8s-lab`, `Environment = lab`, `Owner = <seu usuário>`, `ManagedBy = console`, `Component = iam`.
+
+**Defined tags (opcional, mais rígido):** freeform tags aceitam qualquer valor e erros de digitação viram tags novas. Para padronizar de verdade, a OCI tem *defined tags*, que exigem um namespace criado antes:
+
+1. ☰ → **Governance & Administration** → **Tag Namespaces** → **Create tag namespace** no compartimento raiz. Ex.: nome `Operations`.
+2. Dentro dele, **Create tag key definition**: ex.: `CostCenter`. Em *Tag value type* dá para escolher **A list of values** e restringir os valores aceitos.
+3. Acrescente à política `TerraformIaCPolicy` (3.3) a linha:
+
+```text
+Allow group 'Default'/'TerraformGroup' to use tag-namespaces in tenancy
+```
+
+4. No `terraform.tfvars`: `defined_tags = { "Operations.CostCenter" = "lab" }`.
+
+Sem `defined_tags`, o Terraform não mexe em defined tags. A OCI aplica sozinha, em contas novas, as tags `Oracle-Tags.CreatedBy` e `Oracle-Tags.CreatedOn` em todo recurso; o código ignora essas duas para o `plan` não ficar mostrando diferença.
+
 ---
 
 ## Passo 4: API key do `svc_terraform`
@@ -263,6 +307,10 @@ Opcional, aba **Variables** (não são segredo):
 | :--- | :--- | :--- |
 | `BASTION_ALLOWED_CIDR` | `200.100.50.25/32` | só o seu IP pode fazer SSH no Bastion (descubra o seu IP em <https://ifconfig.me>) |
 | `TF_STATE_BUCKET` | `meu-tfstate` | nome do bucket do state (padrão `iac-tfstate-bucket`) |
+| `TAG_OWNER` | `time-sre` | tag `Owner` (padrão: dono do repositório no GitHub) |
+| `TAG_ENVIRONMENT` | `dev` | tag `Environment` (padrão `lab`) |
+| `TAG_COST_CENTER` | `cc-1234` | tag `CostCenter` (padrão `always-free`) |
+| `TAG_PROJECT` | `k8s-lab` | tag `Project` (padrão `k8s-lab`) |
 
 ---
 

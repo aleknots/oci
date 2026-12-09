@@ -72,6 +72,12 @@ env:
   TF_VAR_ssh_public_key_path: /home/runner/.oci/ssh_public_key.pub
   TF_VAR_bucket_name: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
   TF_VAR_bastion_allowed_cidr: ${{ vars.BASTION_ALLOWED_CIDR || '0.0.0.0/0' }}
+  # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
+  TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
+  TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
+  TF_VAR_owner: ${{ vars.TAG_OWNER || github.repository_owner }}
+  TF_VAR_cost_center: ${{ vars.TAG_COST_CENTER || 'always-free' }}
+  TF_VAR_repository: ${{ github.repository }}
 
 jobs:
   # Num fork recém-criado, sem secrets, o push não deve falhar: apenas avisa e para.

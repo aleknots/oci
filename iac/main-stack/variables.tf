@@ -140,6 +140,66 @@ variable "enforce_always_free" {
   default     = true
 }
 
+# ------------------------------------------------------------------------------
+# Tags (aplicadas em todos os recursos; veja tags.tf)
+# ------------------------------------------------------------------------------
+variable "project" {
+  type        = string
+  description = "Tag Project: nome do projeto"
+  default     = "k8s-lab"
+}
+
+variable "environment" {
+  type        = string
+  description = "Tag Environment: lab, dev, staging ou prod"
+  default     = "lab"
+
+  validation {
+    condition     = contains(["lab", "dev", "staging", "prod"], var.environment)
+    error_message = "environment deve ser lab, dev, staging ou prod."
+  }
+}
+
+variable "owner" {
+  type        = string
+  description = "Tag Owner: responsável pelos recursos (usuário do GitHub, time ou e-mail corporativo)"
+  default     = "unassigned"
+}
+
+variable "cost_center" {
+  type        = string
+  description = "Tag CostCenter: centro de custo para rateio (Cost Analysis agrupa por tag)"
+  default     = "always-free"
+}
+
+variable "repository" {
+  type        = string
+  description = "Tag Repository: repositório de origem (na pipeline: owner/repo do GitHub). Vazio = tag omitida."
+  default     = ""
+}
+
+variable "extra_tags" {
+  type        = map(string)
+  description = "Freeform tags adicionais, somadas às padrão (ex.: { Team = \"sre\" })"
+  default     = {}
+
+  validation {
+    condition     = alltrue([for k in keys(var.extra_tags) : can(regex("^[A-Za-z0-9_-]{1,100}$", k))])
+    error_message = "Chaves de tag: até 100 caracteres, só letras, números, _ e - (sem espaço nem ponto)."
+  }
+}
+
+variable "defined_tags" {
+  type        = map(string)
+  description = "Defined tags opcionais no formato { \"Namespace.Chave\" = \"valor\" }. O Tag Namespace precisa existir antes na tenancy."
+  default     = {}
+
+  validation {
+    condition     = alltrue([for k in keys(var.defined_tags) : can(regex("^[^.]+\\.[^.]+$", k))])
+    error_message = "Use o formato \"Namespace.Chave\" (ex.: \"Operations.CostCenter\")."
+  }
+}
+
 # OCI Resource Scheduler Configuration
 variable "enable_resource_scheduler" {
   type        = bool
