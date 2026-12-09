@@ -101,6 +101,17 @@ variable "kind_version" {
   default     = "v0.33.0"
 }
 
+variable "kind_host_mounts" {
+  type        = list(string)
+  description = "Modo kind: diretórios da VM montados (mesmo caminho) em todos os workers, para volumes hostPath persistentes (ex.: docker-mailserver, backstage)."
+  default     = ["/var/lib/docker-mailserver", "/mnt/data"]
+
+  validation {
+    condition     = alltrue([for d in var.kind_host_mounts : can(regex("^/[A-Za-z0-9._/-]+$", d))])
+    error_message = "Use caminhos absolutos sem espaços (ex.: /mnt/data)."
+  }
+}
+
 variable "kind_node_image" {
   type        = string
   description = "Modo kind: imagem dos nós (ex.: kindest/node:v1.36.0). Vazio = imagem padrão da versão do kind."

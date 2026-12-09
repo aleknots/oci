@@ -175,6 +175,8 @@ resource "oci_core_instance" "srv_k8s_01" {
           cluster_name = "lab"
           worker_count = var.kind_worker_count
           node_image   = var.kind_node_image
+          api_address  = local.master_ip
+          host_mounts  = join(" ", var.kind_host_mounts)
         })
         : templatefile("${path.module}/templates/k8s-node.sh.tftpl", {
           role               = "master"

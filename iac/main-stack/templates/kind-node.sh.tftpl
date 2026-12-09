@@ -13,6 +13,8 @@ KIND_VERSION="${kind_version}"
 CLUSTER_NAME="${cluster_name}"
 WORKERS="${worker_count}"
 NODE_IMAGE="${node_image}"
+API_ADDRESS="${api_address}"
+HOST_MOUNTS="${host_mounts}"
 
 retry() { for i in 1 2 3 4 5 6 7 8 9 10; do "$@" && return 0; echo "tentativa $i falhou: $*"; sleep 30; done; return 1; }
 
@@ -55,15 +57,18 @@ chmod +x /usr/local/bin/kubectl
 retry bash -c 'curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash' || echo "AVISO: helm não instalado; instale à mão depois"
 
 # --- 4. Cluster kind: 1 control plane + N workers ------------------------------
-# A API escuta só em 127.0.0.1:6443 da VM; do seu computador, use o túnel SSH
-# (output kubectl_tunnel_command). Workers recebem o label node-group=apps.
+# A API é publicada no IP privado da VM ($API_ADDRESS:6443), como num cluster kubeadm:
+# o túnel pelo Bastion (-L 6443:$API_ADDRESS:6443) e os kubeconfigs existentes continuam valendo.
+# Workers recebem o label node-group=apps e montam os diretórios de HOST_MOUNTS da VM
+# (o hostPath dos pods sobrevive à recriação do cluster kind).
+for d in $HOST_MOUNTS; do mkdir -p "$d"; done
 CONFIG=/home/opc/kind-config.yaml
 {
   echo "kind: Cluster"
   echo "apiVersion: kind.x-k8s.io/v1alpha4"
   echo "name: $CLUSTER_NAME"
   echo "networking:"
-  echo "  apiServerAddress: \"127.0.0.1\""
+  echo "  apiServerAddress: \"$API_ADDRESS\""
   echo "  apiServerPort: 6443"
   echo "nodes:"
   echo "  - role: control-plane"
@@ -73,6 +78,13 @@ CONFIG=/home/opc/kind-config.yaml
     [ -n "$NODE_IMAGE" ] && echo "    image: $NODE_IMAGE"
     echo "    labels:"
     echo "      node-group: apps"
+    if [ -n "$HOST_MOUNTS" ]; then
+      echo "    extraMounts:"
+      for d in $HOST_MOUNTS; do
+        echo "      - hostPath: $d"
+        echo "        containerPath: $d"
+      done
+    fi
   done
 } > "$CONFIG"
 chown opc:opc "$CONFIG"

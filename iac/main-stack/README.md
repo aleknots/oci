@@ -15,7 +15,7 @@ Cria um **Bastion Host** e **1 VM ARM** na rede da [network-stack](../network-st
 | VMs ARM | 1 (`srv-k8s-01`, 2 OCPUs / 12 GB) | `srv-k8s-01` + `worker_count` VMs (ex.: 1/6 + 1/6) |
 | Nós do Kubernetes | containers do **kind** na mesma VM: `lab-control-plane` + `kind_worker_count` workers (padrão 2, label `node-group=apps`) | um nó por VM |
 | Bom para | simular master/workers, node groups, KEDA e Karpenter (KWOK) com uma VM só | ver o Kubernetes instalado "na mão" em VMs separadas (estilo CKA) |
-| API | `127.0.0.1:6443` dentro de `srv-k8s-01` | `10.0.2.11:6443` |
+| API | `10.0.2.11:6443` (porta publicada pelo kind no IP privado da VM) | `10.0.2.11:6443` |
 
 No modo kind, os workers são containers que dividem as mesmas 2 OCPUs: ótimo para estudar scheduling e autoscaling, não para carga pesada. Guia de autoscaling: [docs/01-keda-karpenter.md](../../docs/01-keda-karpenter.md).
 
@@ -39,7 +39,7 @@ No modo kind, os workers são containers que dividem as mesmas 2 OCPUs: ótimo p
 1. Desliga firewalld (o firewall fica nas Security Lists da OCI), SELinux permissivo e aumenta os limites de inotify (exigência do kind com vários nós).
 2. Instala **Docker** (repositório oficial) e coloca o `opc` no grupo `docker`.
 3. Instala **kind** (`kind_version`), **kubectl** (última estável) e **helm**.
-4. Cria o cluster `lab` com 1 control plane + `kind_worker_count` workers; kubeconfig em `/home/opc/.kube/config`.
+4. Cria o cluster `lab` com 1 control plane + `kind_worker_count` workers, API em `10.0.2.11:6443` e os diretórios de `kind_host_mounts` montados nos workers; kubeconfig em `/home/opc/.kube/config`.
 
 **Modo kubeadm** (`templates/k8s-node.sh.tftpl`, em cada VM):
 
@@ -60,6 +60,7 @@ O script roda **só na criação**. Mudar o modo, o script, a versão ou a chave
 | `cluster_mode` | `kind` | `kind` (1 VM, nós em containers) ou `kubeadm` (um nó por VM) |
 | `kind_worker_count` | `2` | workers do kind (0 a 5), todos dentro de `srv-k8s-01` |
 | `kind_version` / `kind_node_image` | `v0.33.0` / `""` | versão do kind; imagem dos nós (vazio = padrão da versão) |
+| `kind_host_mounts` | `["/var/lib/docker-mailserver", "/mnt/data"]` | diretórios da VM montados nos workers: `hostPath` persistente entre recriações do cluster kind |
 | `master_ocpus` / `master_memory_in_gbs` | `2` / `12` | VM `srv-k8s-01` |
 | `worker_count` | `0` | só kubeadm: VMs worker (0 a 8). Para 2 VMs: master `1`/`6` e `worker_count = 1` |
 | `worker_ocpus` / `worker_memory_in_gbs` | `1` / `6` | só kubeadm: por worker |

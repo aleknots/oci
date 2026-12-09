@@ -69,6 +69,6 @@ output "kubernetes_status_command" {
 
 output "kubectl_tunnel_command" {
   description = "Túnel para usar kubectl no seu computador (deixe aberto e use o kubeconfig copiado do master)"
-  # kind: a API escuta em 127.0.0.1:6443 de srv-k8s-01 (túnel até o próprio nó); kubeadm: direto no IP do master
-  value = var.cluster_mode == "kind" ? "ssh -N -L 6443:127.0.0.1:6443 -J opc@${oci_core_instance.srv_bst_01.public_ip} opc@${local.master_ip}" : "ssh -N -L 6443:${local.master_ip}:6443 opc@${oci_core_instance.srv_bst_01.public_ip}"
+  # kind e kubeadm publicam a API em 10.0.2.11:6443 (IP privado de srv-k8s-01)
+  value = "ssh -N -L 6443:${local.master_ip}:6443 opc@${oci_core_instance.srv_bst_01.public_ip}"
 }

@@ -378,14 +378,15 @@ kubectl get pods -o wide
 
 ### 7.3 Usar o kubectl (ou Freelens) no seu computador
 
-A API do kind escuta em `127.0.0.1:6443` **dentro** de `srv-k8s-01`. O túnel leva essa porta até o seu computador:
+A API do kind é publicada no IP privado da VM (`10.0.2.11:6443`). O túnel pelo Bastion leva essa porta até o seu computador:
 
 ```bash
-# 1. copie o kubeconfig (ele já aponta para https://127.0.0.1:6443)
+# 1. copie o kubeconfig e aponte para o túnel local
 ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'cat ~/.kube/config' > ~/.kube/oci-lab.yaml
+sed -i 's#https://10.0.2.11:6443#https://127.0.0.1:6443#' ~/.kube/oci-lab.yaml   # no PowerShell: abra o arquivo e troque o endereço à mão
 
 # 2. abra o túnel em um terminal e deixe aberto (output kubectl_tunnel_command)
-ssh -N -L 6443:127.0.0.1:6443 -J opc@<IP_DO_BASTION> opc@10.0.2.11
+ssh -N -L 6443:10.0.2.11:6443 opc@<IP_DO_BASTION>
 
 # 3. em outro terminal
 KUBECONFIG=~/.kube/oci-lab.yaml kubectl get nodes
