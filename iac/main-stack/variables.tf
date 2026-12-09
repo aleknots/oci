@@ -42,6 +42,29 @@ variable "bucket_name" {
   default     = "iac-tfstate-bucket"
 }
 
+# AD dos nós ARM (Ampere A1). Contorna "Out of host capacity" (falta de capacidade em um AD).
+variable "k8s_availability_domain" {
+  type        = number
+  description = "AD dos nós K8s: 1, 2 ou 3 fixa o AD; 0 = automático (ADs que oferecem o shape, com rodízio no retry da pipeline). Mudar não recria nós já existentes."
+  default     = 0
+
+  validation {
+    condition     = contains([0, 1, 2, 3], var.k8s_availability_domain)
+    error_message = "k8s_availability_domain deve ser 0 (automático), 1, 2 ou 3."
+  }
+}
+
+variable "k8s_ad_offset" {
+  type        = number
+  description = "Uso interno da pipeline: número da tentativa do apply, para girar entre os ADs quando k8s_availability_domain = 0."
+  default     = 0
+
+  validation {
+    condition     = var.k8s_ad_offset >= 0 && floor(var.k8s_ad_offset) == var.k8s_ad_offset
+    error_message = "k8s_ad_offset deve ser um inteiro >= 0."
+  }
+}
+
 # Sistema operacional: Oracle Linux (o bootstrap do Kubernetes usa dnf)
 variable "os_version" {
   type        = string

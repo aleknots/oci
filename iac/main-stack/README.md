@@ -44,6 +44,7 @@ O script roda **só na criação**. Mudar o script, a versão do Kubernetes ou a
 | `master_ocpus` / `master_memory_in_gbs` | `1` / `6` | control plane |
 | `worker_count` | `1` | 0 a 8 |
 | `worker_ocpus` / `worker_memory_in_gbs` | `1` / `6` | por worker |
+| `k8s_availability_domain` | `0` | AD dos nós ARM: `1`/`2`/`3` fixo; `0` automático com rodízio no retry. Na pipeline: variable `K8S_AD`. Mudar não recria nós existentes |
 | `enforce_always_free` | `true` | o plan falha acima de 2 OCPUs / 12 GB / 2 VMs ARM ou 200 GB de boot |
 | `boot_volume_size_in_gbs` | `50` | por VM (mínimo da OCI: 47) |
 | `install_kubernetes` | `true` | `false` sobe as VMs limpas, para instalar o Kubernetes à mão |

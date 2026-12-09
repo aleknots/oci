@@ -40,7 +40,15 @@ locals {
   k8s_ads     = [for ad in local.ad_names : ad if length(data.oci_core_shapes.k8s[ad].shapes) > 0]
 
   bastion_ad = length(local.bastion_ads) > 0 ? local.bastion_ads[0] : local.ad_names[0]
-  k8s_ad     = length(local.k8s_ads) > 0 ? local.k8s_ads[0] : local.ad_names[0]
+
+  # AD dos nós ARM. A1 costuma faltar ("Out of host capacity") em um AD e sobrar em outro:
+  #   k8s_availability_domain = 1..3 -> AD fixo (variable K8S_AD na pipeline)
+  #   k8s_availability_domain = 0    -> automático: ADs que oferecem o shape, girando por k8s_ad_offset
+  #                                     (a pipeline incrementa o offset a cada nova tentativa do apply)
+  k8s_ad_pool = length(local.k8s_ads) > 0 ? local.k8s_ads : local.ad_names
+  k8s_ad = (var.k8s_availability_domain > 0
+    ? local.ad_names[min(var.k8s_availability_domain, length(local.ad_names)) - 1]
+  : local.k8s_ad_pool[var.k8s_ad_offset % length(local.k8s_ad_pool)])
 
   # Soma dos recursos ARM (Ampere A1) pedidos, para conferir o limite Always Free
   a1_instance_count = 1 + var.worker_count
@@ -172,7 +180,8 @@ resource "oci_core_instance" "srv_k8s_01" {
 
   lifecycle {
     # Imagem nova ou script novo não recriam o nó (o cloud-init só roda na criação).
-    ignore_changes = [source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+    # availability_domain: mudar K8S_AD (ou o rodízio do retry) não recria um nó que já existe.
+    ignore_changes = [availability_domain, source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
 
     # Trava de custo: impede que o plan crie mais do que o Always Free cobre.
     precondition {
@@ -237,6 +246,6 @@ resource "oci_core_instance" "srv_k8s_worker" {
   )
 
   lifecycle {
-    ignore_changes = [source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
+    ignore_changes = [availability_domain, source_details[0].source_id, metadata, defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
   }
 }

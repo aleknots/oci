@@ -44,7 +44,7 @@ As VMs ligam às 08:30 e desligam às 18:30 (horário de Brasília) automaticame
 ## Passo 1: Conta na Oracle Cloud
 
 1. Cadastre-se em <https://www.oracle.com/cloud/free/>. Pede cartão de crédito só para verificação.
-2. **Home region**: escolha com calma, **não dá para trocar depois** e os recursos Always Free só existem nela. Prefira uma região próxima; se depois aparecer `Out of host capacity`, é falta momentânea de máquinas ARM na região (tente de novo mais tarde).
+2. **Home region**: escolha com calma, **não dá para trocar depois** e os recursos Always Free só existem nela. Prefira uma região próxima; se depois aparecer `Out of host capacity`, é falta momentânea de máquinas ARM na região (a pipeline tenta de novo sozinha; veja "Problemas comuns").
 3. Anote o **identificador da região** (ex.: `sa-saopaulo-1`, `us-ashburn-1`, `sa-vinhedo-1`). Ele aparece no passo 4.
 
 > **Dica:** contas que ficam só no período gratuito podem ter VMs ociosas recuperadas pela Oracle. Fazer upgrade para **Pay As You Go** mantém tudo gratuito dentro dos limites Always Free e evita isso. Com a trava `enforce_always_free`, este projeto não cria nada pago.
@@ -293,6 +293,9 @@ Opcional, aba **Variables** (não são segredo):
 | :--- | :--- | :--- |
 | `BASTION_ALLOWED_CIDR` | `200.100.50.25/32` | só o seu IP pode fazer SSH no Bastion (descubra o seu IP em <https://ifconfig.me>) |
 | `TF_STATE_BUCKET` | `meu-tfstate` | nome do bucket do state (padrão `iac-tfstate-bucket`) |
+| `K8S_AD` | `2` | AD dos nós ARM: `1`, `2` ou `3`. Sem ela, é automático e gira entre os ADs a cada nova tentativa (veja `Out of host capacity` em Problemas comuns) |
+| `APPLY_MAX_ATTEMPTS` | `20` | tentativas do `apply` quando falta capacidade ARM (padrão `12`) |
+| `APPLY_RETRY_WAIT` | `300` | segundos entre as tentativas (padrão `120`) |
 | `TAG_OWNER` | `time-sre` | tag `Owner` (padrão: dono do repositório no GitHub) |
 | `TAG_ENVIRONMENT` | `dev` | tag `Environment` (padrão `lab`) |
 | `TAG_COST_CENTER` | `cc-1234` | tag `CostCenter` (padrão `always-free`) |
@@ -405,7 +408,7 @@ O bucket do state não é apagado pela pipeline (proteção). Para remover tudo,
 | `OCI_PRIVATE_KEY não tem cabeçalho PEM` | o secret não tem as linhas `-----BEGIN` / `-----END` |
 | `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada, o `.pem` da API ou a chave **pública da API** (`-----BEGIN PUBLIC KEY-----`); use o conteúdo de `~/.ssh/oci_lab.pub` (`ssh-ed25519 ...`) |
 | `Bucket ... não existe` | rode antes a linha 1 do passo 6 |
-| `Out of host capacity` | sem ARM livre na região agora; rode o `apply` de novo mais tarde (ele continua de onde parou) |
+| `Out of host capacity` | falta de máquina ARM (A1) livre no AD naquela hora. A pipeline já tenta de novo sozinha (padrão: 12 vezes, a cada 2 min), girando entre os ADs. Se ainda falhar: rode o `apply` mais tarde (ele cria só o que faltou), fixe um AD com a variable `K8S_AD` ou aumente `APPLY_MAX_ATTEMPTS`. O mais eficaz é o upgrade para **Pay As You Go** (veja a dica do passo 1) |
 | `Acima do Always Free` | alguém aumentou OCPU/RAM/workers além do gratuito |
 | `Permission denied (publickey)` no SSH | a chave privada usada não é par do `SSH_PUBLIC_KEY`, ou faltou o `ssh-add` |
 | Nó `NotReady` depois de 15 min | veja o log: `sudo cat /var/log/k8s-bootstrap.log` no nó |

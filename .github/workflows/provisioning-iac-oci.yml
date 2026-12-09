@@ -72,6 +72,11 @@ env:
   TF_VAR_ssh_public_key_path: /home/runner/.oci/ssh_public_key.pub
   TF_VAR_bucket_name: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
   TF_VAR_bastion_allowed_cidr: ${{ vars.BASTION_ALLOWED_CIDR || '0.0.0.0/0' }}
+  # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático com rodízio a cada tentativa do apply
+  TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
+  # Retry do apply quando a OCI responde "Out of host capacity" (falta de máquina ARM no AD)
+  APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
+  APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
   # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
   TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
   TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
@@ -106,6 +111,7 @@ jobs:
     needs: check
     if: needs.check.outputs.configured == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 90 # cobre o retry do apply (padrão: 12 tentativas a cada 2 min)
     # Run workflow: só a stack escolhida. Push/PR: plan da network-stack e depois da main-stack.
     strategy:
       fail-fast: false
@@ -259,7 +265,29 @@ jobs:
         working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail
-          terraform apply -auto-approve -no-color
+          # Retry só para falta de capacidade da OCI; qualquer outro erro falha na hora.
+          # O que já foi criado fica no state: cada nova tentativa cria só o que faltou.
+          attempt=1
+          while true; do
+            echo "::group::terraform apply (tentativa $attempt de $APPLY_MAX_ATTEMPTS)"
+            set +e
+            TF_VAR_k8s_ad_offset=$((attempt - 1)) terraform apply -auto-approve -no-color 2>&1 | tee /tmp/apply.log
+            rc=${PIPESTATUS[0]}
+            set -e
+            echo "::endgroup::"
+            [ "$rc" -eq 0 ] && break
+            if ! grep -q "Out of host capacity" /tmp/apply.log; then
+              echo "::error::terraform apply falhou (veja o log acima)."
+              exit "$rc"
+            fi
+            if [ "$attempt" -ge "$APPLY_MAX_ATTEMPTS" ]; then
+              echo "::error::Sem capacidade ARM na OCI após $attempt tentativas. Rode de novo mais tarde, fixe outro AD (variable K8S_AD = 1, 2 ou 3) ou veja docs/00-do-zero.md (Problemas comuns)."
+              exit "$rc"
+            fi
+            echo "::warning::Out of host capacity (tentativa $attempt). Nova tentativa em ${APPLY_RETRY_WAIT}s$([ "$TF_VAR_k8s_availability_domain" = "0" ] && echo ', no próximo AD')."
+            attempt=$((attempt + 1))
+            sleep "$APPLY_RETRY_WAIT"
+          done
           {
             echo "### Outputs de \`$TARGET\`"
             echo '```'
