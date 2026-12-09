@@ -37,6 +37,7 @@ flowchart LR
 
 - **Kubernetes instalado automaticamente** por cloud-init: Docker + [kind](https://kind.sigs.k8s.io/) com master e workers numa VM só (ou, com `cluster_mode = "kubeadm"`, um nó por VM).
 - **Autoscaling para estudar**: KEDA (pods) e Karpenter simulado com KWOK (nós): [docs/01-keda-karpenter.md](docs/01-keda-karpenter.md).
+- **API em `10.0.2.11:6443`**, alcançada pelo Bastion (`ssh -L 6443:10.0.2.11:6443`). Os deploys do repo [aleknots/kubernetes](https://github.com/aleknots/kubernetes) (docker-mailserver, backstage, sre-portfolio) usam esse túnel; as imagens precisam ser `linux/arm64`.
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
 - **AD escolhido sozinho** conforme o shape disponível, com retry automático quando falta capacidade ARM.
