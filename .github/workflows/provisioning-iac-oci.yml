@@ -48,6 +48,11 @@ on:
         default: ''
         type: string
 
+  schedule:
+    # Só na madrugada de 09 para 10/12/2026 (UTC 01:00-09:30 = 22:00-06:30 em -03).
+    # O dia 10/12 no cron impede que repita em outras noites; a remoção do bloco é só limpeza.
+    - cron: '*/30 1-9 10 12 *'
+
 # Nunca duas execuções mexendo no mesmo state ao mesmo tempo
 concurrency:
   group: terraform-oci
@@ -134,7 +139,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.stack) || '["iac/network-stack","iac/main-stack"]') }}
+        stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.stack) || github.event_name == 'schedule' && '["iac/main-stack"]' || '["iac/network-stack","iac/main-stack"]') }}
     env:
       TARGET: ${{ matrix.stack }}
 
@@ -282,7 +287,7 @@ jobs:
         run: terraform plan -no-color
 
       - name: Terraform Apply
-        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && inputs.destroy != true
+        if: (github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && inputs.destroy != true) || github.event_name == 'schedule'
         working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail
