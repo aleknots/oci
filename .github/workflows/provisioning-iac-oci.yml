@@ -49,10 +49,11 @@ on:
         type: string
 
   schedule:
-    # Só na madrugada de 09 para 10/12/2026 (UTC 01:00-09:30 = 22:00-06:30 em -03).
-    # O dia 10/12 no cron impede que repita em outras noites deste ano; o cron não tem ano, então o job
-    # "check" ignora o agendamento fora de 2026. Mesmo assim, remova este bloco depois de 10/12/2026.
-    - cron: '*/30 1-9 10 12 *'
+    # Tenta criar o nó ARM (srv-k8s-01) de hora em hora até conseguir. Cada execução espera
+    # até 50 minutos por capacidade. Só age se a main-stack já existe (Bastion no state) e o nó
+    # ARM ainda não: depois que ele é criado, ou se a main-stack for destruída, as execuções
+    # agendadas não fazem nada. Remova este bloco quando o nó estiver criado.
+    - cron: '7 * * * *'
 
 # Nunca duas execuções mexendo no mesmo state ao mesmo tempo
 concurrency:
@@ -82,8 +83,9 @@ env:
   # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
   TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
   # Retry do apply quando a OCI responde "Out of host capacity" (falta de máquina ARM no AD)
-  APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
-  APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
+  # Agendamento: 25 consultas x 120 s = 50 min por execução, a próxima começa na hora seguinte
+  APPLY_MAX_ATTEMPTS: ${{ github.event_name == 'schedule' && '25' || vars.APPLY_MAX_ATTEMPTS || '12' }}
+  APPLY_RETRY_WAIT: ${{ github.event_name == 'schedule' && '120' || vars.APPLY_RETRY_WAIT || '120' }}
   # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
   TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
   TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
@@ -103,7 +105,6 @@ jobs:
     steps:
       - id: check
         env:
-          EVENT: ${{ github.event_name }}
           HAS_TENANCY: ${{ secrets.OCI_TENANCY_OCID != '' }}
           # Nomes que a pipeline lê de Variables; se estiverem em Secrets, são ignorados
           VARS_AS_SECRETS: >-
@@ -116,12 +117,6 @@ jobs:
           MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
           RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
         run: |
-          # O cron não tem ano: o agendamento de 10/12 voltaria em 2027. Fora de 2026, não roda nada.
-          if [ "$EVENT" = "schedule" ] && [ "$(date -u +%Y)" != "2026" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Agendamento feito para 2026, ignorado em $(date -u +%Y). Remova o bloco schedule do workflow."
-            exit 0
-          fi
           if [ -n "${VARS_AS_SECRETS// /}" ]; then
             echo "::warning::Estes nomes estão em Secrets, mas a pipeline os lê de Variables e vai ignorá-los: ${VARS_AS_SECRETS}. Crie-os na aba Variables (Settings > Secrets and variables > Actions) e apague os secrets."
           fi
@@ -282,6 +277,23 @@ jobs:
           EOF
           terraform init -backend-config=backend.hcl
 
+      - name: '[schedule] Nó ARM pendente?'
+        id: pending
+        if: github.event_name == 'schedule'
+        working-directory: ${{ env.TARGET }}
+        run: |
+          state=$(terraform state list -no-color 2>/dev/null || true)
+          if grep -qx 'oci_core_instance.srv_k8s_01' <<< "$state"; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::srv-k8s-01 já existe: nada a fazer. Remova o bloco schedule do workflow."
+          elif ! grep -qx 'oci_core_instance.srv_bst_01' <<< "$state"; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::A main-stack não está criada (sem Bastion no state): o agendamento só completa um ambiente já criado."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Bastion criado e srv-k8s-01 pendente: tentando criar o nó ARM."
+          fi
+
       # ---------------- comandos comuns ----------------
       - name: Terraform fmt e validate
         working-directory: ${{ env.TARGET }}
@@ -290,12 +302,12 @@ jobs:
           terraform validate -no-color
 
       - name: Terraform Plan
-        if: github.event_name != 'workflow_dispatch' || (inputs.action == 'plan' && inputs.destroy != true)
+        if: (github.event_name != 'workflow_dispatch' && steps.pending.outputs.run != 'false') || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan' && inputs.destroy != true)
         working-directory: ${{ env.TARGET }}
         run: terraform plan -no-color
 
       - name: Terraform Apply
-        if: (github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && inputs.destroy != true) || github.event_name == 'schedule'
+        if: (github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && inputs.destroy != true) || (github.event_name == 'schedule' && steps.pending.outputs.run == 'true')
         working-directory: ${{ env.TARGET }}
         run: |
           set -euo pipefail

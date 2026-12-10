@@ -340,6 +340,8 @@ Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do B
 
 Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network-stack e da main-stack (nunca cria nada sozinho).
 
+**Se a linha 5 terminar sem o nó ARM** (nenhum AD com capacidade), não precisa ficar rodando de novo: a pipeline tem um **agendamento de hora em hora** (minuto 7) que tenta criar a `srv-k8s-01` até conseguir. Cada execução agendada (evento `schedule` em **Actions**) espera até 50 minutos por uma vaga e cria a VM assim que algum AD tiver capacidade. Ela só age quando o Bastion já existe e a `srv-k8s-01` ainda não: depois que o nó é criado, ou se você destruir a `main-stack`, as execuções agendadas terminam em segundos sem mexer em nada (o passo **[schedule] Nó ARM pendente?** diz o motivo). Não depende das variables `APPLY_MAX_ATTEMPTS`/`APPLY_RETRY_WAIT`. Quando o nó existir, apague o bloco `schedule:` de `.github/workflows/provisioning-iac-oci.yml`. O GitHub desliga agendamentos de repositórios sem atividade há 60 dias e pode atrasar disparos em horários de pico.
+
 ---
 
 ## Passo 7: Entrar no cluster
