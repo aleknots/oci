@@ -49,12 +49,13 @@ on:
         type: string
 
   schedule:
-    # Reserva para criar o nó ARM (srv-k8s-01) sem ninguém rodar: a cada 6 horas, cada execução
-    # espera até ~5h30 por capacidade. O GitHub não garante os disparos agendados (pode atrasar ou
-    # pular), por isso o caminho principal é o Run workflow manual, que espera o mesmo tempo.
+    # Criar o nó ARM (srv-k8s-01) sem ninguém rodar: tenta a cada 30 minutos (minutos 13 e 43,
+    # fora da virada da hora, quando o GitHub mais descarta agendamentos). O GitHub não garante
+    # esses disparos, por isso o apply da main-stack também se relança sozinho quando esgota a
+    # espera sem capacidade (passo "Relançar apply"): basta um Run workflow para ficar tentando.
     # Só age se a main-stack já existe (Bastion no state) e o nó ARM ainda não: depois que ele é
     # criado, ou se a main-stack for destruída, não faz nada. Remova este bloco com o nó criado.
-    - cron: '7 */6 * * *'
+    - cron: '13,43 * * * *'
 
 # Nunca duas execuções mexendo no mesmo state ao mesmo tempo
 concurrency:
@@ -87,6 +88,10 @@ env:
   # Padrão: 150 consultas x 120 s = até ~5h30, dentro do limite de 6 h do job.
   APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '150' }}
   APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
+  # Teto de tempo da espera (segundos), qualquer que seja o número de consultas: 5h30.
+  APPLY_MAX_SECONDS: '19800'
+  # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
+  APPLY_RELAUNCH: ${{ vars.APPLY_RELAUNCH || 'true' }}
   # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
   TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
   TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
@@ -137,7 +142,10 @@ jobs:
     needs: check
     if: needs.check.outputs.configured == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 355 # cobre a espera por capacidade ARM (padrão: 150 consultas a cada 2 min); máximo do GitHub: 360
+    timeout-minutes: 355 # cobre a espera por capacidade ARM (até 5h30, APPLY_MAX_SECONDS); máximo do GitHub: 360
+    permissions:
+      contents: read
+      actions: write # o passo "Relançar apply" dispara um novo Run workflow
     # Run workflow: só a stack escolhida. Push/PR: plan da network-stack e depois da main-stack.
     strategy:
       fail-fast: false
@@ -308,6 +316,7 @@ jobs:
         run: terraform plan -no-color
 
       - name: Terraform Apply
+        id: apply
         if: (github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && inputs.destroy != true) || (github.event_name == 'schedule' && steps.pending.outputs.run == 'true')
         working-directory: ${{ env.TARGET }}
         run: |
@@ -325,6 +334,14 @@ jobs:
             echo "srv-k8s-01 já existe no state: apply sem consultar a capacidade ARM."
             auto_ad=false
           fi
+          # Esgotou consultas ou tempo? Marca para o passo "Relançar apply" disparar outra execução.
+          out_of_budget() {
+            if [ "$attempt" -ge "$APPLY_MAX_ATTEMPTS" ] || [ $((SECONDS + APPLY_RETRY_WAIT)) -ge "$APPLY_MAX_SECONDS" ]; then
+              echo "capacity_exhausted=true" >> "$GITHUB_OUTPUT"
+              return 0
+            fi
+            return 1
+          }
           attempt=1
           while true; do
             ad="$TF_VAR_k8s_availability_domain"
@@ -334,8 +351,8 @@ jobs:
               checked=$(sed -n 's/^checked=//p' /tmp/capacity.out)
               free_ad=$(sed -n 's/^ad=//p' /tmp/capacity.out)
               if [ "$checked" = "true" ] && [ "$free_ad" = "0" ]; then
-                if [ "$attempt" -ge "$APPLY_MAX_ATTEMPTS" ]; then
-                  echo "::error::Nenhum AD com capacidade ARM após $attempt consultas. Rode de novo mais tarde ou veja docs/00-do-zero.md (Problemas comuns)."
+                if out_of_budget; then
+                  echo "::error::Nenhum AD com capacidade ARM após $attempt consultas ($((SECONDS / 60)) min). Rode de novo mais tarde ou veja docs/00-do-zero.md (Problemas comuns)."
                   exit 1
                 fi
                 echo "::warning::Nenhum AD com capacidade ARM (consulta $attempt de $APPLY_MAX_ATTEMPTS). Nova consulta em ${APPLY_RETRY_WAIT}s, sem rodar o terraform."
@@ -356,8 +373,8 @@ jobs:
               echo "::error::terraform apply falhou (veja o log acima)."
               exit "$rc"
             fi
-            if [ "$attempt" -ge "$APPLY_MAX_ATTEMPTS" ]; then
-              echo "::error::Sem capacidade ARM na OCI após $attempt tentativas. Rode de novo mais tarde, fixe outro AD (variable K8S_AD = 1, 2 ou 3) ou veja docs/00-do-zero.md (Problemas comuns)."
+            if out_of_budget; then
+              echo "::error::Sem capacidade ARM na OCI após $attempt tentativas ($((SECONDS / 60)) min). Rode de novo mais tarde, fixe outro AD (variable K8S_AD = 1, 2 ou 3) ou veja docs/00-do-zero.md (Problemas comuns)."
               exit "$rc"
             fi
             echo "::warning::Out of host capacity (tentativa $attempt). Nova tentativa em ${APPLY_RETRY_WAIT}s$([ "$auto_ad" = "true" ] && echo ', com nova consulta de capacidade')."
@@ -380,6 +397,18 @@ jobs:
               echo "3. Guia completo: \`docs/00-do-zero.md\`, passo 7."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Sem capacidade ARM até o fim da espera: dispara um novo apply da main-stack, que entra na fila
+      # (concurrency) e continua tentando. Só nesse caso: erro de outro tipo ou execução cancelada
+      # não relança. Para parar a sequência: cancele a execução ou crie a variable APPLY_RELAUNCH = false.
+      - name: Relançar apply (sem capacidade ARM)
+        if: failure() && steps.apply.outputs.capacity_exhausted == 'true' && env.TARGET == 'iac/main-stack' && env.APPLY_RELAUNCH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run provisioning-iac-oci.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f stack=iac/main-stack -f action=apply
+          echo "::notice::Sem capacidade ARM nesta execução: novo apply da main-stack disparado; ele continua tentando."
 
       - name: Terraform Destroy (network-stack ou main-stack)
         if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET != 'iac/remote-backend-stack'
