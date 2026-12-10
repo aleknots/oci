@@ -82,7 +82,7 @@ Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-d
 2. `iac/network-stack` + `plan`, depois `apply` (rede)
 3. `iac/main-stack` + `plan`, depois `apply` (VMs e Kubernetes)
 
-Antes de criar o nó ARM, a pipeline consulta em qual AD há máquina livre e usa esse AD (tabela **Capacidade ARM** no Summary da execução). Essa consulta precisa da linha `manage compute-capacity-reports` na política IAM ([passo 3.3](docs/00-do-zero.md#33-política-terraformiacpolicy)). Se não houver vaga, um agendamento de hora em hora tenta criar o nó ARM até conseguir, só quando o Bastion já existe e o nó não ([passo 6](docs/00-do-zero.md#passo-6-rodar-a-pipeline)).
+Antes de criar o nó ARM, a pipeline consulta em qual AD há máquina livre e usa esse AD (tabela **Capacidade ARM** no Summary da execução). Essa consulta precisa da linha `manage compute-capacity-reports` na política IAM ([passo 3.3](docs/00-do-zero.md#33-política-terraformiacpolicy)). Se não houver vaga, o `apply` espera até ~5h30 consultando a cada 2 minutos, e um agendamento a cada 6 horas tenta de novo sozinho enquanto o Bastion existir e o nó não ([passo 6](docs/00-do-zero.md#passo-6-rodar-a-pipeline)).
 
 Push/PR em `iac/**` roda apenas `plan` da network-stack e da main-stack. Destroy na ordem inversa: `iac/main-stack`, depois `iac/network-stack` (marque *destroy* e confirme digitando o caminho da stack).
 

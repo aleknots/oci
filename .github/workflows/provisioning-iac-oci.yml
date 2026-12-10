@@ -49,11 +49,12 @@ on:
         type: string
 
   schedule:
-    # Tenta criar o nó ARM (srv-k8s-01) de hora em hora até conseguir. Cada execução espera
-    # até 50 minutos por capacidade. Só age se a main-stack já existe (Bastion no state) e o nó
-    # ARM ainda não: depois que ele é criado, ou se a main-stack for destruída, as execuções
-    # agendadas não fazem nada. Remova este bloco quando o nó estiver criado.
-    - cron: '7 * * * *'
+    # Reserva para criar o nó ARM (srv-k8s-01) sem ninguém rodar: a cada 6 horas, cada execução
+    # espera até ~5h30 por capacidade. O GitHub não garante os disparos agendados (pode atrasar ou
+    # pular), por isso o caminho principal é o Run workflow manual, que espera o mesmo tempo.
+    # Só age se a main-stack já existe (Bastion no state) e o nó ARM ainda não: depois que ele é
+    # criado, ou se a main-stack for destruída, não faz nada. Remova este bloco com o nó criado.
+    - cron: '7 */6 * * *'
 
 # Nunca duas execuções mexendo no mesmo state ao mesmo tempo
 concurrency:
@@ -82,10 +83,10 @@ env:
   # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático. No automático, antes de cada tentativa do apply
   # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
   TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
-  # Retry do apply quando a OCI responde "Out of host capacity" (falta de máquina ARM no AD)
-  # Agendamento: 25 consultas x 120 s = 50 min por execução, a próxima começa na hora seguinte
-  APPLY_MAX_ATTEMPTS: ${{ github.event_name == 'schedule' && '25' || vars.APPLY_MAX_ATTEMPTS || '12' }}
-  APPLY_RETRY_WAIT: ${{ github.event_name == 'schedule' && '120' || vars.APPLY_RETRY_WAIT || '120' }}
+  # Espera por capacidade ARM no apply (só quando falta máquina; com vaga, cria na hora).
+  # Padrão: 150 consultas x 120 s = até ~5h30, dentro do limite de 6 h do job.
+  APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '150' }}
+  APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
   # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
   TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
   TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
@@ -114,14 +115,14 @@ jobs:
             secrets.K8S_AD != '' && 'K8S_AD ' || '',
             secrets.BASTION_ALLOWED_CIDR != '' && 'BASTION_ALLOWED_CIDR ' || '',
             secrets.TF_STATE_BUCKET != '' && 'TF_STATE_BUCKET ' || '') }}
-          MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
+          MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '150' }}
           RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
         run: |
           if [ -n "${VARS_AS_SECRETS// /}" ]; then
             echo "::warning::Estes nomes estão em Secrets, mas a pipeline os lê de Variables e vai ignorá-los: ${VARS_AS_SECRETS}. Crie-os na aba Variables (Settings > Secrets and variables > Actions) e apague os secrets."
           fi
-          if [ $((MAX_ATTEMPTS * RETRY_WAIT)) -gt 4800 ]; then
-            echo "::warning::APPLY_MAX_ATTEMPTS ($MAX_ATTEMPTS) x APPLY_RETRY_WAIT (${RETRY_WAIT}s) passa de 80 minutos; o job tem limite de 90 e pode ser cortado no meio."
+          if [ $((MAX_ATTEMPTS * RETRY_WAIT)) -gt 18000 ]; then
+            echo "::warning::APPLY_MAX_ATTEMPTS ($MAX_ATTEMPTS) x APPLY_RETRY_WAIT (${RETRY_WAIT}s) passa de 5 horas; o job tem limite de 6 h (355 min) e pode ser cortado no meio."
           fi
           if [ "$HAS_TENANCY" = "true" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
@@ -136,7 +137,7 @@ jobs:
     needs: check
     if: needs.check.outputs.configured == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # cobre o retry do apply (padrão: 12 tentativas a cada 2 min)
+    timeout-minutes: 355 # cobre a espera por capacidade ARM (padrão: 150 consultas a cada 2 min); máximo do GitHub: 360
     # Run workflow: só a stack escolhida. Push/PR: plan da network-stack e depois da main-stack.
     strategy:
       fail-fast: false
