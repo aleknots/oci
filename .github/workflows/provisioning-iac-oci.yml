@@ -50,7 +50,8 @@ on:
 
   schedule:
     # Só na madrugada de 09 para 10/12/2026 (UTC 01:00-09:30 = 22:00-06:30 em -03).
-    # O dia 10/12 no cron impede que repita em outras noites; a remoção do bloco é só limpeza.
+    # O dia 10/12 no cron impede que repita em outras noites deste ano; o cron não tem ano, então o job
+    # "check" ignora o agendamento fora de 2026. Mesmo assim, remova este bloco depois de 10/12/2026.
     - cron: '*/30 1-9 10 12 *'
 
 # Nunca duas execuções mexendo no mesmo state ao mesmo tempo
@@ -102,6 +103,7 @@ jobs:
     steps:
       - id: check
         env:
+          EVENT: ${{ github.event_name }}
           HAS_TENANCY: ${{ secrets.OCI_TENANCY_OCID != '' }}
           # Nomes que a pipeline lê de Variables; se estiverem em Secrets, são ignorados
           VARS_AS_SECRETS: >-
@@ -114,6 +116,12 @@ jobs:
           MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '12' }}
           RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
         run: |
+          # O cron não tem ano: o agendamento de 10/12 voltaria em 2027. Fora de 2026, não roda nada.
+          if [ "$EVENT" = "schedule" ] && [ "$(date -u +%Y)" != "2026" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Agendamento feito para 2026, ignorado em $(date -u +%Y). Remova o bloco schedule do workflow."
+            exit 0
+          fi
           if [ -n "${VARS_AS_SECRETS// /}" ]; then
             echo "::warning::Estes nomes estão em Secrets, mas a pipeline os lê de Variables e vai ignorá-los: ${VARS_AS_SECRETS}. Crie-os na aba Variables (Settings > Secrets and variables > Actions) e apague os secrets."
           fi
@@ -299,6 +307,11 @@ jobs:
           #   - consulta indisponível (ex.: falta permissão): rodízio de AD a cada tentativa.
           auto_ad=false
           if [ "$TARGET" = "iac/main-stack" ] && [ "$TF_VAR_k8s_availability_domain" = "0" ]; then auto_ad=true; fi
+          # Nó ARM já criado: não há o que esperar (o AD de uma VM existente não muda), apply direto.
+          if [ "$auto_ad" = "true" ] && terraform state list 2>/dev/null | grep -qx 'oci_core_instance.srv_k8s_01'; then
+            echo "srv-k8s-01 já existe no state: apply sem consultar a capacidade ARM."
+            auto_ad=false
+          fi
           attempt=1
           while true; do
             ad="$TF_VAR_k8s_availability_domain"
