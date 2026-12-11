@@ -14,6 +14,8 @@ Cria um **budget mensal de US$ 5** para a conta inteira, com alertas por e-mail.
 
 O budget não custa nada. State próprio no bucket: `budget-stack/terraform.tfstate`. Ele não depende da rede nem das VMs: pode ficar criado mesmo com a `main-stack` e a `network-stack` destruídas.
 
+Passo a passo completo (pré-requisitos, conferir no console, o que fazer ao receber um alerta): [docs/00-do-zero.md, passo 6.1](../../docs/00-do-zero.md#61-budget-de-custo-us-5).
+
 ## Pré-requisitos
 
 1. O bucket da `remote-backend-stack`.

@@ -37,7 +37,7 @@ Internet ──► srv-bst-01 (Bastion, IP público, SSH)
 | Block Volume | 200 GB | 100 GB (2 × 50 GB) |
 | Object Storage | 20 GB | poucos KB (state do Terraform) |
 
-**Custo: R$ 0,00**, desde que você não mude os tamanhos. O projeto tem uma trava (`enforce_always_free`) que faz a pipeline falhar antes de criar qualquer coisa acima do gratuito. Fonte dos limites: [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+**Custo: R$ 0,00**, desde que você não mude os tamanhos. O projeto tem uma trava (`enforce_always_free`) que faz a pipeline falhar antes de criar qualquer coisa acima do gratuito. Para o que a trava não cobre (algo criado à mão no console, por exemplo), a `budget-stack` cria um **budget de US$ 5** que avisa por e-mail ([passo 6.1](#61-budget-de-custo-us-5)). Fonte dos limites: [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
 
 Os nós do Kubernetes são containers do [kind](https://kind.sigs.k8s.io/) dentro de uma VM só: assim o lab tem master e workers (e dá para simular node groups e autoscaling) sem passar do limite ARM gratuito. Prefere um nó por VM, instalado com kubeadm? Veja `cluster_mode` em [iac/main-stack/README.md](../iac/main-stack/README.md#dois-modos-cluster_mode).
 
@@ -51,7 +51,7 @@ As VMs ligam às 08:30 e desligam às 18:30 (horário de Brasília) automaticame
 2. **Home region**: escolha com calma, **não dá para trocar depois** e os recursos Always Free só existem nela. Prefira uma região próxima; se depois aparecer `Out of host capacity`, é falta momentânea de máquinas ARM na região (a pipeline tenta de novo sozinha; veja "Problemas comuns").
 3. Anote o **identificador da região** (ex.: `sa-saopaulo-1`, `us-ashburn-1`, `sa-vinhedo-1`). Ele aparece no passo 4.
 
-> **Dica:** contas que ficam só no período gratuito podem ter VMs ociosas recuperadas pela Oracle. Fazer upgrade para **Pay As You Go** mantém tudo gratuito dentro dos limites Always Free e evita isso. Com a trava `enforce_always_free`, este projeto não cria nada pago.
+> **Dica:** contas que ficam só no período gratuito podem ter VMs ociosas recuperadas pela Oracle. Fazer upgrade para **Pay As You Go** mantém tudo gratuito dentro dos limites Always Free e evita isso. Com a trava `enforce_always_free`, este projeto não cria nada pago. Antes ou logo depois do upgrade, crie o budget do [passo 6.1](#61-budget-de-custo-us-5): a conta passa a poder cobrar, e ele avisa por e-mail se algum custo aparecer. Contas Pay As You Go também costumam conseguir máquina ARM (A1) com mais facilidade.
 
 ---
 
@@ -163,7 +163,7 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 
 `'Default'/` é o nome do domínio onde está o grupo.
 
-> **Já tinha criado a política antes?** Abra a `TerraformIaCPolicy`, clique em **Edit Policy Statements** e acrescente as linhas 7 (`manage compute-capacity-reports`) e 8 (`manage usage-budgets`). Sem ela, o log mostra `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)` e a pipeline cria o nó ARM girando entre os ADs, sem saber qual tem máquina livre.
+> **Já tinha criado a política antes?** Abra a `TerraformIaCPolicy`, clique em **Edit Policy Statements** e acrescente as linhas 7 (`manage compute-capacity-reports`) e 8 (`manage usage-budgets`). Sem a linha 7, o log mostra `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)` e a pipeline cria o nó ARM girando entre os ADs, sem saber qual tem máquina livre. Sem a linha 8, só a `budget-stack` falha (passo 6.1).
 
 ### 3.4 Tags
 
@@ -326,7 +326,7 @@ No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run 
 
 | Campo | Para quê |
 | :--- | :--- |
-| **Stack (pasta) a executar** (`stack`) | `iac/remote-backend-stack` (bucket do state), `iac/network-stack` (rede) ou `iac/main-stack` (VMs, Kubernetes, agendamentos) |
+| **Stack (pasta) a executar** (`stack`) | `iac/remote-backend-stack` (bucket do state), `iac/network-stack` (rede) `iac/main-stack` (VMs, Kubernetes, agendamentos) ou `iac/budget-stack` (budget de custo, [passo 6.1](#61-budget-de-custo-us-5)) |
 | **Action** (`action`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
 | **Destroy** | apaga a `main-stack`, a `network-stack` ou a `budget-stack` (veja "Dia a dia") |
 | **confirm** | deixe vazio, exceto no destroy |
@@ -341,13 +341,47 @@ Cada stack tem o próprio state: a rede fica separada das VMs, e apagar/recriar 
 | 4 | `iac/main-stack` | `plan` | 1 min | mostra Bastion, a VM do cluster e os agendamentos; nada é criado |
 | 5 | `iac/main-stack` | `apply` | 3 min | cria Bastion, a VM do cluster e os agendamentos na rede do passo 3 |
 
-Opcional, a qualquer momento depois da linha 1: `iac/budget-stack` → `plan` → `apply` cria um **budget de US$ 5** para a conta inteira, com alertas por e-mail em 50% e 100% do gasto real e se a previsão do mês passar do valor. O budget só avisa, não desliga nada; precisa do secret `BUDGET_ALERT_EMAIL` e da linha 8 da política. Detalhes: [iac/budget-stack/README.md](../iac/budget-stack/README.md).
+Opcional, a qualquer momento depois da linha 1: o budget de custo da `budget-stack` ([passo 6.1](#61-budget-de-custo-us-5)). Recomendado se a conta for Pay As You Go.
 
 Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 
 Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network-stack e da main-stack (nunca cria nada sozinho).
 
 **Se não houver nó ARM livre na linha 5**, você não precisa fazer nada: cada execução do `apply` da `main-stack` espera **até ~5h30** por uma vaga, consultando a cada 2 minutos, e cria a VM assim que algum AD tiver capacidade (com vaga, termina em minutos). Se a espera acabar sem vaga, a execução falha e o passo **Relançar apply** dispara sozinho um novo `apply` da `main-stack`, que entra na fila e continua tentando, até o nó ser criado. Para parar a sequência, cancele a execução em andamento (**Cancel workflow**) ou crie a variable `APPLY_RELAUNCH` = `false`. Além disso, há um **agendamento a cada 30 minutos** (evento `schedule` em **Actions**) que faz o mesmo sem você rodar nada; o GitHub não garante esses disparos (pode atrasar ou pular), então ele é só reserva. Enquanto um `apply` espera, os disparos agendados ficam na fila e o GitHub cancela os repetidos (aparecem como *cancelled* na lista, é normal). O agendamento só age quando o Bastion já existe e a `srv-k8s-01` ainda não: depois que o nó é criado, ou se você destruir a `main-stack`, as execuções agendadas terminam em segundos sem mexer em nada (o passo **[schedule] Nó ARM pendente?** diz o motivo). Quando o nó existir, apague o bloco `schedule:` de `.github/workflows/provisioning-iac-oci.yml`. O GitHub desliga agendamentos de repositórios sem atividade há 60 dias e pode atrasar disparos em horários de pico.
+
+### 6.1 Budget de custo (US$ 5)
+
+A `budget-stack` cria um **budget mensal** para a conta inteira, com alertas por e-mail. É a rede de proteção para o que a trava `enforce_always_free` não cobre: um recurso criado à mão no console, um serviço pago ligado sem querer ou um teste esquecido. Faz mais sentido em conta **Pay As You Go**, que pode gerar cobrança; no período gratuito ele só fica de guarda.
+
+| O que cria | Detalhe |
+| :--- | :--- |
+| Budget `budget-lab-5usd` | compartment root, monitora a conta inteira, reinicia todo mês |
+| Alerta `real-50pct` | gasto **real** chegou a 50% (US$ 2,50) |
+| Alerta `real-100pct` | gasto **real** chegou a 100% (US$ 5) |
+| Alerta `previsto-100pct` | a **previsão** do mês passa de US$ 5 (avisa antes de o gasto acontecer) |
+
+O budget **só avisa**: não bloqueia nem desliga nada. Ele não custa nada, recursos Always Free (US$ 0) não contam, e ele não depende da rede nem das VMs: continua criado mesmo com a `main-stack` e a `network-stack` destruídas.
+
+**Pré-requisitos:**
+
+1. A linha 8 da política (`manage usage-budgets`, [passo 3.3](#33-política-terraformiacpolicy)).
+2. O secret **`BUDGET_ALERT_EMAIL`** com o e-mail que recebe os alertas ([passo 5.2](#52-secrets-do-github)). Para mais de um, separe por vírgula. O e-mail fica só no secret: a variável do Terraform é `sensitive` e não aparece no plan nem nos logs do Actions, que são públicos em repositório público.
+3. Opcional: a variable **`BUDGET_AMOUNT`** para outro valor (padrão `5`, em USD).
+
+**Criar:**
+
+| # | Stack | Ação | Tempo | O que acontece |
+| :-: | :--- | :--- | :-: | :--- |
+| 1 | `iac/budget-stack` | `plan` | 1 min | mostra o budget e os 3 alertas; nada é criado |
+| 2 | `iac/budget-stack` | `apply` | 1 min | cria o budget e os alertas |
+
+**Conferir:** ☰ → **Billing & Cost Management** → **Budgets** → `budget-lab-5usd`. A página mostra o gasto do mês e, em **Alert rules**, os 3 alertas com o seu e-mail. Os dados de custo da OCI atualizam algumas vezes por dia, então um alerta pode chegar horas depois do gasto.
+
+**Recebeu um alerta?** Abra **Billing & Cost Management** → **Cost Analysis**, agrupe por **Service** e depois por tag (`Project`, `Stack`) para achar o que está cobrando. Recurso com a tag `ManagedBy = terraform` veio deste projeto; sem ela, foi criado à mão.
+
+**Mudar o valor:** crie ou altere a variable `BUDGET_AMOUNT` e rode `iac/budget-stack` + `apply` (o budget é atualizado, não recriado). **Apagar:** `iac/budget-stack`, marque **destroy** e digite `iac/budget-stack` em *confirm*.
+
+State próprio no bucket: `budget-stack/terraform.tfstate`. Detalhes técnicos: [iac/budget-stack/README.md](../iac/budget-stack/README.md).
 
 ---
 
@@ -422,6 +456,9 @@ KEDA (escala pods) e Karpenter simulado com KWOK (escala nós): [docs/01-keda-ka
 | Apagar o cluster (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy**, digite `iac/main-stack` em *confirm* |
 | Apagar também a rede | depois do anterior: `iac/network-stack`, marque **destroy**, digite `iac/network-stack` |
 | Recriar o cluster do zero | destroy da `main-stack` e depois `main-stack` + `apply` (a rede continua) |
+| Mudar o valor do budget | variable `BUDGET_AMOUNT` (ex.: `10`) e rode `iac/budget-stack` + `apply` |
+| Trocar o e-mail dos alertas | atualize o secret `BUDGET_ALERT_EMAIL` e rode `iac/budget-stack` + `apply` |
+| Ver quanto a conta gastou no mês | Console → **Billing & Cost Management** → **Budgets** → `budget-lab-5usd` (ou **Cost Analysis**) |
 
 O bucket do state não é apagado pela pipeline (proteção). Para remover tudo, inclusive ele, veja [`iac/remote-backend-stack/README.md`](../iac/remote-backend-stack/README.md).
 
@@ -438,6 +475,8 @@ O bucket do state não é apagado pela pipeline (proteção). Para remover tudo,
 | `OCI_PRIVATE_KEY não tem cabeçalho PEM` | o secret não tem as linhas `-----BEGIN` / `-----END` |
 | `SSH_PUBLIC_KEY deve ser uma chave PÚBLICA` | colou a chave privada, o `.pem` da API ou a chave **pública da API** (`-----BEGIN PUBLIC KEY-----`); use o conteúdo de `~/.ssh/oci_lab.pub` (`ssh-ed25519 ...`) |
 | `Bucket ... não existe` | rode antes a linha 1 do passo 6 |
+| `Secret BUDGET_ALERT_EMAIL ausente` ou `alert_email vazio ou inválido` | crie o secret `BUDGET_ALERT_EMAIL` com um e-mail válido (vários: separados por vírgula) e rode a `budget-stack` de novo (passo 6.1) |
+| `404 NotAuthorizedOrNotFound` só na `budget-stack` | falta na política a linha `manage usage-budgets in tenancy` (passo 3.3) |
 | `Out of host capacity` ou `Nenhum AD com capacidade ARM` | falta de máquina ARM (A1) livre naquela hora. Com `K8S_AD` vazia, a pipeline consulta antes a capacidade de cada AD (tabela **Capacidade ARM** no resumo da execução): se algum AD tem máquina livre, o `apply` usa esse AD; se nenhum tem, ela espera e consulta de novo sem rodar o Terraform (padrão: 150 vezes, a cada 2 min, até ~5h30). A consulta não cria nada nem gera custo, e não considera os limites Always Free da conta. Se o log mostrar `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)`, falta na política a linha `manage compute-capacity-reports` (passo 3.3); enquanto isso, a pipeline volta a girar entre os ADs a cada tentativa. Se ainda falhar: rode o `apply` de novo (ele cria só o que faltou); ao esgotar a espera, a pipeline dispara sozinha um novo `apply`, e o agendamento a cada 30 minutos também tenta (passo 6). Rodar só o `plan` em outros horários mostra na tabela se algum AD ficou livre. O mais eficaz é o upgrade para **Pay As You Go** (veja a dica do passo 1) |
 | `Acima do Always Free` | alguém aumentou OCPU/RAM/workers além do gratuito |
 | `Permission denied (publickey)` no SSH | a chave privada usada não é par do `SSH_PUBLIC_KEY`, ou faltou o `ssh-add` |
