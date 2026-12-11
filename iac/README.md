@@ -13,15 +13,16 @@ iac/
 
 **Tudo roda pelo GitHub Actions.** Criar, alterar e destruir é sempre pelo workflow *Terraform OCI (Plan, Apply, Destroy)*; não há passo que exija Terraform instalado no seu computador. Credenciais ficam só nos secrets do repositório.
 
-## Por que três stacks?
+## Por que stacks separadas?
 
 Cada stack tem o **próprio state** e o próprio ciclo de vida:
 
 1. **`remote-backend-stack`** cria o bucket `iac-tfstate-bucket` (versionado, privado, protegido contra destroy). Ele precisa existir antes das outras e não pode guardar o próprio state (problema do ovo e da galinha); a cada execução a pipeline importa o bucket, se ele já existir.
 2. **`network-stack`** cria a rede. Muda pouco e é a base de tudo; com state separado, apagar ou recriar as VMs nunca encosta na rede.
 3. **`main-stack`** cria as VMs, o Kubernetes e os agendamentos. Lê a VCN e as sub-redes dos outputs da network-stack (`terraform_remote_state`), sem duplicar nada.
+4. **`budget-stack`** (opcional) cria o budget de US$ 5 com alertas por e-mail. Não depende da rede nem das VMs: continua criado mesmo com as stacks 2 e 3 destruídas.
 
-As duas últimas usam o backend nativo `oci` do Terraform (1.12+), com state no bucket e **lock** (`network-stack/terraform.tfstate` e `main-stack/terraform.tfstate`). A pipeline gera o `backend.hcl` sozinha a partir dos secrets.
+As stacks 2, 3 e 4 usam o backend nativo `oci` do Terraform (1.12+), com state no bucket e **lock** (`network-stack/`, `main-stack/` e `budget-stack/terraform.tfstate`). A pipeline gera o `backend.hcl` sozinha a partir dos secrets.
 
 ## Ordem de execução
 

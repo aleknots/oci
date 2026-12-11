@@ -19,8 +19,10 @@ flowchart LR
     GH[GitHub Actions] -->|1. apply| RB[(Bucket do state<br/>remote-backend-stack)]
     GH -->|2. apply| NS[network-stack]
     GH -->|3. plan / apply| MS[main-stack]
+    GH -.->|opcional| BS[budget-stack<br/>budget US$ 5]
     NS -. state + lock .-> RB
     MS -. state + lock .-> RB
+    BS -. state + lock .-> RB
     NS --> VCN[VCN lab-vcn 10.0.0.0/16]
     MS -->|VMs| VCN
     VCN --> PUB[Sub-rede pública<br/>srv-bst-01 Bastion]
@@ -41,7 +43,7 @@ flowchart LR
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
 - **Budget de US$ 5** (opcional, `budget-stack`): alerta por e-mail se a conta começar a gerar custo.
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
-- **AD escolhido sozinho** conforme o shape disponível, com retry automático quando falta capacidade ARM.
+- **AD escolhido sozinho**: a pipeline consulta a capacidade ARM a cada minuto e cria o nó assim que algum AD tiver vaga; se a espera acabar, ela se relança sozinha até conseguir.
 - **State no Object Storage** com versionamento e lock (backend nativo `oci` do Terraform).
 
 ---
@@ -84,19 +86,21 @@ Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-d
 1. `iac/remote-backend-stack` + `apply` (bucket do state)
 2. `iac/network-stack` + `plan`, depois `apply` (rede)
 3. `iac/main-stack` + `plan`, depois `apply` (VMs e Kubernetes)
+4. Opcional: `iac/budget-stack` + `plan`, depois `apply` (budget de US$ 5 com alertas por e-mail; [passo 6.1](docs/00-do-zero.md#61-budget-de-custo-us-5))
 
 Antes de criar o nó ARM, a pipeline consulta em qual AD há máquina livre e usa esse AD (tabela **Capacidade ARM** no Summary da execução). Essa consulta precisa da linha `manage compute-capacity-reports` na política IAM ([passo 3.3](docs/00-do-zero.md#33-política-terraformiacpolicy)). Se não houver vaga, o `apply` espera até ~5h30 consultando a cada minuto, e, se acabar sem vaga, dispara sozinho um novo `apply` que continua tentando; um agendamento a cada 30 minutos também tenta enquanto o Bastion existir e o nó não ([passo 6](docs/00-do-zero.md#passo-6-rodar-a-pipeline)).
 
-Push/PR em `iac/**` roda apenas `plan` da network-stack e da main-stack. Destroy na ordem inversa: `iac/main-stack`, depois `iac/network-stack` (marque *destroy* e confirme digitando o caminho da stack).
+Push/PR em `iac/**` roda apenas `plan` da network-stack e da main-stack. Destroy na ordem inversa: `iac/main-stack`, depois `iac/network-stack` (marque *destroy* e confirme digitando o caminho da stack). A `budget-stack` é independente e pode ser destruída a qualquer momento.
 
 **Tudo roda pelo GitHub Actions**: não é preciso Terraform nem OCI CLI no seu computador.
 
 ## Documentação das stacks
 
-- [iac/README.md](iac/README.md): por que três stacks, ordem de execução e limpeza
+- [iac/README.md](iac/README.md): por que stacks separadas, ordem de execução e limpeza
 - [iac/remote-backend-stack/README.md](iac/remote-backend-stack/README.md)
 - [iac/network-stack/README.md](iac/network-stack/README.md): rede e outputs consumidos pela main-stack
 - [iac/main-stack/README.md](iac/main-stack/README.md): variáveis, outputs e personalização
+- [iac/budget-stack/README.md](iac/budget-stack/README.md): budget de custo e alertas por e-mail
 
 ## Validação (01/12/2026)
 
