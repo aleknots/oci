@@ -4,6 +4,7 @@ name: Terraform OCI (Plan, Apply, Destroy)
 #   1) iac/remote-backend-stack + apply  (cria o bucket do state)
 #   2) iac/network-stack        + plan / apply  (VCN, gateways, rotas, security lists, sub-redes)
 #   3) iac/main-stack           + plan / apply  (Bastion, nós K8s, agendamentos; lê a rede da network-stack)
+#   Opcional, a qualquer momento depois do 1: iac/budget-stack + plan / apply (budget de US$ 5 com alertas por e-mail)
 # Destroy na ordem inversa: main-stack, depois network-stack.
 # Em push/PR que altere iac/**, roda apenas o PLAN da network-stack e da main-stack.
 
@@ -29,6 +30,7 @@ on:
           - 'iac/remote-backend-stack'
           - 'iac/network-stack'
           - 'iac/main-stack'
+          - 'iac/budget-stack'
       action:
         description: 'Action'
         required: true
@@ -38,7 +40,7 @@ on:
           - 'plan'
           - 'apply'
       destroy:
-        description: 'Destroy (network-stack ou main-stack; destrua a main-stack antes da network-stack)'
+        description: 'Destroy (network-stack, main-stack ou budget-stack; destrua a main-stack antes da network-stack)'
         required: false
         default: false
         type: boolean
@@ -92,6 +94,9 @@ env:
   APPLY_MAX_SECONDS: '19800'
   # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
   APPLY_RELAUNCH: ${{ vars.APPLY_RELAUNCH || 'true' }}
+  # budget-stack: valor mensal em USD (variable opcional) e e-mail dos alertas (secret; não vai para o repositório)
+  TF_VAR_budget_amount: ${{ vars.BUDGET_AMOUNT || '5' }}
+  TF_VAR_alert_email: ${{ secrets.BUDGET_ALERT_EMAIL }}
   # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
   TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
   TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
@@ -203,6 +208,11 @@ jobs:
               echo "::error::SSH_PUBLIC_KEY deve ser uma chave PÚBLICA OpenSSH (começa com ssh-ed25519 ou ssh-rsa), não a chave privada nem a chave da API."
               exit 1
             fi
+          fi
+
+          if [ "$TARGET" = "iac/budget-stack" ] && [ -z "$TF_VAR_alert_email" ]; then
+            echo "::error::Secret BUDGET_ALERT_EMAIL ausente: crie-o com o e-mail que recebe os alertas do budget (Settings > Secrets and variables > Actions)."
+            exit 1
           fi
 
       - name: Descobrir namespace e verificar o bucket do state
@@ -391,6 +401,8 @@ jobs:
               echo "Bucket pronto. Agora: Run workflow > iac/network-stack > plan, depois apply."
             elif [ "$TARGET" = "iac/network-stack" ]; then
               echo "Rede pronta. Agora: Run workflow > iac/main-stack > plan, depois apply (Bastion, nós e agendamentos)."
+            elif [ "$TARGET" = "iac/budget-stack" ]; then
+              echo "Budget criado: alertas por e-mail em 50% e 100% do gasto real e se a previsão do mês passar do valor. Confira em Billing & Cost Management > Budgets."
             else
               echo "1. Aguarde ~10 minutos: o Kubernetes está sendo instalado nas VMs pelo cloud-init."
               echo "2. Rode no seu computador o comando do output \`kubernetes_status_command\` (precisa da chave SSH privada que combina com o secret SSH_PUBLIC_KEY)."
@@ -410,7 +422,7 @@ jobs:
             -f stack=iac/main-stack -f action=apply
           echo "::notice::Sem capacidade ARM nesta execução: novo apply da main-stack disparado; ele continua tentando."
 
-      - name: Terraform Destroy (network-stack ou main-stack)
+      - name: Terraform Destroy (network-stack, main-stack ou budget-stack)
         if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET != 'iac/remote-backend-stack'
         working-directory: ${{ env.TARGET }}
         env:

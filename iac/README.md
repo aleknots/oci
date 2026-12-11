@@ -5,6 +5,7 @@ iac/
 ├── remote-backend-stack/  # Stack 1: bucket de Object Storage do state remoto (rodar primeiro)
 ├── network-stack/         # Stack 2: VCN, gateways, rotas, security lists, sub-redes
 ├── main-stack/            # Stack 3: Bastion + VM ARM com cluster kind + agendamentos (usa a rede da stack 2)
+├── budget-stack/          # Stack 4 (opcional): budget de US$ 5 com alertas por e-mail
 └── scripts/
     ├── check-arm-capacity.py # usado pela pipeline: há máquina ARM livre em algum AD?
     └── destroy-all.sh        # limpeza de emergência (fora do fluxo normal; veja "Limpeza")
@@ -33,6 +34,7 @@ As duas últimas usam o backend nativo `oci` do Terraform (1.12+), com state no 
 | 3 | `iac/network-stack` | `apply` | cria a rede |
 | 4 | `iac/main-stack` | `plan` | mostra Bastion, a VM do cluster e os agendamentos; nada muda |
 | 5 | `iac/main-stack` | `apply` | cria Bastion, a VM do cluster e os agendamentos |
+| opcional | `iac/budget-stack` | `plan` / `apply` | budget de US$ 5 com alertas por e-mail ([README](budget-stack/README.md)); depende só do bucket |
 
 Push/PR em `iac/**` roda só o `plan` da network-stack e da main-stack.
 
@@ -53,6 +55,7 @@ Sempre na ordem inversa da criação:
 | :--- | :--- |
 | Apagar VMs e agendamentos (mantém a rede) | Run workflow → `iac/main-stack`, marque **destroy** e digite `iac/main-stack` em *confirm* |
 | Apagar também a rede | depois do anterior: `iac/network-stack`, marque **destroy** e digite `iac/network-stack` |
-| Apagar também o bucket do state | depois dos dois, pelo console: [remote-backend-stack/README.md](remote-backend-stack/README.md#apagar-o-bucket-só-no-fim-de-tudo) |
+| Apagar o budget | Run workflow → `iac/budget-stack`, marque **destroy** e digite `iac/budget-stack` (independe das outras) |
+| Apagar também o bucket do state | depois de todas as outras stacks (a `budget-stack` também guarda o state no bucket), pelo console: [remote-backend-stack/README.md](remote-backend-stack/README.md#apagar-o-bucket-só-no-fim-de-tudo) |
 
 O `scripts/destroy-all.sh` é só para emergência (state perdido ou corrompido, recursos órfãos): ele roda fora da pipeline e só toca em `srv-bst-01`, `srv-k8s-NN`, `lab-vcn`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state.

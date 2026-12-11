@@ -1,0 +1,20 @@
+# Referência das variáveis desta stack. Na pipeline os valores vêm dos secrets e
+# variables do GitHub (TF_VAR_*); este arquivo não faz parte do fluxo.
+
+tenancy_ocid     = "ocid1.tenancy.oc1..aaaaaaaaxxxxxx"
+user_ocid        = "ocid1.user.oc1..aaaaaaaaxxxxxx"
+fingerprint      = "xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx"
+private_key_path = "~/.oci/oci_api_key.pem"
+region           = "us-ashburn-1"
+
+# Budget (variable BUDGET_AMOUNT e secret BUDGET_ALERT_EMAIL na pipeline)
+budget_amount = 5
+alert_email   = "voce@exemplo.com"
+
+# Tags (variables TAG_* na pipeline)
+project     = "k8s-lab"
+environment = "lab"
+owner       = "seu-usuario-github"
+cost_center = "always-free"
+repository  = "seu-usuario-github/oci"
+extra_tags  = {}

@@ -148,6 +148,7 @@ Allow group 'Default'/'TerraformGroup' to manage volume-family in tenancy
 Allow group 'Default'/'TerraformGroup' to manage object-family in tenancy
 Allow group 'Default'/'TerraformGroup' to manage resource-schedule-family in tenancy
 Allow group 'Default'/'TerraformGroup' to manage compute-capacity-reports in tenancy
+Allow group 'Default'/'TerraformGroup' to manage usage-budgets in tenancy
 Allow any-user to manage instance-family in tenancy where request.principal.type='resourceschedule'
 ```
 
@@ -157,11 +158,12 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 | :--- | :--- |
 | 1 a 6 | o grupo do Terraform cria rede, VMs, discos, bucket e agendamentos |
 | 7 | a pipeline consulta em qual AD há máquina ARM livre antes do `apply` (só leitura, sem custo; `compute-capacity-reports` não faz parte do `instance-family`) |
-| 8 | o **Resource Scheduler** (não um usuário) pode ligar/desligar VMs |
+| 8 | a `budget-stack` cria o budget de custo e os alertas (opcional; sem ela, só essa stack falha) |
+| 9 | o **Resource Scheduler** (não um usuário) pode ligar/desligar VMs |
 
 `'Default'/` é o nome do domínio onde está o grupo.
 
-> **Já tinha criado a política antes?** Abra a `TerraformIaCPolicy`, clique em **Edit Policy Statements** e acrescente a linha 7 (`manage compute-capacity-reports`). Sem ela, o log mostra `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)` e a pipeline cria o nó ARM girando entre os ADs, sem saber qual tem máquina livre.
+> **Já tinha criado a política antes?** Abra a `TerraformIaCPolicy`, clique em **Edit Policy Statements** e acrescente as linhas 7 (`manage compute-capacity-reports`) e 8 (`manage usage-budgets`). Sem ela, o log mostra `Não foi possível consultar a capacidade ARM (404 NotAuthorizedOrNotFound)` e a pipeline cria o nó ARM girando entre os ADs, sem saber qual tem máquina livre.
 
 ### 3.4 Tags
 
@@ -292,6 +294,7 @@ No seu fork: **Settings** → **Secrets and variables** → **Actions** → aba 
 | `OCI_PRIVATE_KEY` | conteúdo **inteiro** do `.pem`, incluindo as linhas `-----BEGIN PRIVATE KEY-----` e `-----END PRIVATE KEY-----` | sim |
 | `SSH_PUBLIC_KEY` | a linha do `cat ~/.ssh/oci_lab.pub` (formato `ssh-ed25519 AAAA...`). **Não** é a chave pública da API key do `svc_terraform` (`-----BEGIN PUBLIC KEY-----`): aquela autentica o Terraform na OCI; esta libera o seu SSH nas VMs | sim |
 | `OCI_COMPARTMENT_OCID` | OCID de um compartimento; se não criar, usa a raiz | não |
+| `BUDGET_ALERT_EMAIL` | e-mail que recebe os alertas do budget (vários: separe por vírgula). Fica só no secret, nunca no repositório | só para a `budget-stack` |
 
 Para copiar o `.pem` inteiro: abra no Bloco de Notas/VS Code, `Ctrl+A`, `Ctrl+C` e cole no secret.
 
@@ -307,6 +310,7 @@ Opcional, aba **Variables** (não são segredo):
 | `APPLY_MAX_ATTEMPTS` | `30` | consultas/tentativas do `apply` quando falta capacidade ARM (padrão `150`, até ~5h30 de espera). Normalmente não precisa criar: só para esperar **menos** |
 | `APPLY_RETRY_WAIT` | `120` | segundos entre as tentativas (padrão `120`). `APPLY_MAX_ATTEMPTS` × `APPLY_RETRY_WAIT` deve ficar abaixo de **5 horas**: o job tem limite de 6 horas e o GitHub corta a execução no meio se passar |
 | `APPLY_RELAUNCH` | `false` | só para **desligar** o relançamento automático do `apply` da `main-stack` quando a espera por capacidade ARM acaba sem vaga (padrão `true`) |
+| `BUDGET_AMOUNT` | `10` | valor mensal do budget da `budget-stack`, em USD (padrão `5`) |
 | `TAG_OWNER` | `time-sre` | tag `Owner` (padrão: dono do repositório no GitHub) |
 | `TAG_ENVIRONMENT` | `dev` | tag `Environment` (padrão `lab`) |
 | `TAG_COST_CENTER` | `cc-1234` | tag `CostCenter` (padrão `always-free`) |
@@ -324,7 +328,7 @@ No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run 
 | :--- | :--- |
 | **Stack (pasta) a executar** (`stack`) | `iac/remote-backend-stack` (bucket do state), `iac/network-stack` (rede) ou `iac/main-stack` (VMs, Kubernetes, agendamentos) |
 | **Action** (`action`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
-| **Destroy** | apaga a `main-stack` ou a `network-stack` (veja "Dia a dia") |
+| **Destroy** | apaga a `main-stack`, a `network-stack` ou a `budget-stack` (veja "Dia a dia") |
 | **confirm** | deixe vazio, exceto no destroy |
 
 Cada stack tem o próprio state: a rede fica separada das VMs, e apagar/recriar o cluster não encosta nela. Rode nesta ordem, **um de cada vez**, esperando cada execução terminar (✅):
@@ -336,6 +340,8 @@ Cada stack tem o próprio state: a rede fica separada das VMs, e apagar/recriar 
 | 3 | `iac/network-stack` | `apply` | 1 min | **cria a rede**: VCN, gateways, rotas, security lists e sub-redes |
 | 4 | `iac/main-stack` | `plan` | 1 min | mostra Bastion, a VM do cluster e os agendamentos; nada é criado |
 | 5 | `iac/main-stack` | `apply` | 3 min | cria Bastion, a VM do cluster e os agendamentos na rede do passo 3 |
+
+Opcional, a qualquer momento depois da linha 1: `iac/budget-stack` → `plan` → `apply` cria um **budget de US$ 5** para a conta inteira, com alertas por e-mail em 50% e 100% do gasto real e se a previsão do mês passar do valor. O budget só avisa, não desliga nada; precisa do secret `BUDGET_ALERT_EMAIL` e da linha 8 da política. Detalhes: [iac/budget-stack/README.md](../iac/budget-stack/README.md).
 
 Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 

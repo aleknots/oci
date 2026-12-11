@@ -39,6 +39,7 @@ flowchart LR
 - **Autoscaling para estudar**: KEDA (pods) e Karpenter simulado com KWOK (nós): [docs/01-keda-karpenter.md](docs/01-keda-karpenter.md).
 - **API em `10.0.2.11:6443`**, alcançada pelo Bastion (`ssh -L 6443:10.0.2.11:6443`). Os deploys do repo [aleknots/kubernetes](https://github.com/aleknots/kubernetes) (docker-mailserver, backstage, sre-portfolio) usam esse túnel; as imagens precisam ser `linux/arm64`.
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
+- **Budget de US$ 5** (opcional, `budget-stack`): alerta por e-mail se a conta começar a gerar custo.
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
 - **AD escolhido sozinho** conforme o shape disponível, com retry automático quando falta capacidade ARM.
 - **State no Object Storage** com versionamento e lock (backend nativo `oci` do Terraform).
@@ -58,6 +59,7 @@ flowchart LR
     ├── network-stack/               # Stack 2: VCN, gateways, rotas, security lists, sub-redes
     ├── main-stack/                  # Stack 3: VMs, Kubernetes, agendamentos (usa a rede da stack 2)
     │   └── templates/k8s-node.sh.tftpl   # bootstrap do Kubernetes (cloud-init)
+    ├── budget-stack/                # Stack 4 (opcional): budget de US$ 5 com alertas por e-mail
     └── scripts/
         ├── check-arm-capacity.py    # pipeline: consulta a capacidade ARM de cada AD antes do apply
         └── destroy-all.sh           # limpeza de emergência (só recursos deste projeto)
@@ -71,6 +73,7 @@ flowchart LR
 | `OCI_PRIVATE_KEY` (conteúdo do `.pem` da API key) | sim |
 | `SSH_PUBLIC_KEY` (chave pública OpenSSH, uma linha) | sim |
 | `OCI_COMPARTMENT_OCID` (padrão: compartimento raiz) | não |
+| `BUDGET_ALERT_EMAIL` (e-mail dos alertas da `budget-stack`) | só para o budget |
 
 Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-do-zero.md#passo-3-iam--grupo-usuário-e-política).
 
