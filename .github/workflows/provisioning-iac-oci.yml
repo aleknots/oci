@@ -87,9 +87,11 @@ env:
   # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
   TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
   # Espera por capacidade ARM no apply (só quando falta máquina; com vaga, cria na hora).
-  # Padrão: 150 consultas x 120 s = até ~5h30, dentro do limite de 6 h do job.
-  APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '150' }}
-  APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
+  # Padrão: uma consulta por minuto (330 x 60 s = até ~5h30, dentro do limite de 6 h do job).
+  # Vagas ARM no Always Free aparecem e somem em minutos: consultar mais vezes aumenta a chance.
+  # Abaixo de 30 s a OCI pode responder 429 TooManyRequests.
+  APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '330' }}
+  APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '60' }}
   # Teto de tempo da espera (segundos), qualquer que seja o número de consultas: 5h30.
   APPLY_MAX_SECONDS: '19800'
   # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
@@ -125,14 +127,17 @@ jobs:
             secrets.K8S_AD != '' && 'K8S_AD ' || '',
             secrets.BASTION_ALLOWED_CIDR != '' && 'BASTION_ALLOWED_CIDR ' || '',
             secrets.TF_STATE_BUCKET != '' && 'TF_STATE_BUCKET ' || '') }}
-          MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '150' }}
-          RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '120' }}
+          MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '330' }}
+          RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '60' }}
         run: |
           if [ -n "${VARS_AS_SECRETS// /}" ]; then
             echo "::warning::Estes nomes estão em Secrets, mas a pipeline os lê de Variables e vai ignorá-los: ${VARS_AS_SECRETS}. Crie-os na aba Variables (Settings > Secrets and variables > Actions) e apague os secrets."
           fi
-          if [ $((MAX_ATTEMPTS * RETRY_WAIT)) -gt 18000 ]; then
-            echo "::warning::APPLY_MAX_ATTEMPTS ($MAX_ATTEMPTS) x APPLY_RETRY_WAIT (${RETRY_WAIT}s) passa de 5 horas; o job tem limite de 6 h (355 min) e pode ser cortado no meio."
+          if [ "$RETRY_WAIT" -lt 30 ]; then
+            echo "::warning::APPLY_RETRY_WAIT (${RETRY_WAIT}s) abaixo de 30 s: a OCI pode recusar as consultas com 429 TooManyRequests. Use 30 ou mais."
+          fi
+          if [ $((MAX_ATTEMPTS * RETRY_WAIT)) -gt 19800 ]; then
+            echo "::notice::APPLY_MAX_ATTEMPTS ($MAX_ATTEMPTS) x APPLY_RETRY_WAIT (${RETRY_WAIT}s) passa de 5h30: a espera para no teto de 5h30 mesmo assim (limite de 6 h do job) e o apply se relança."
           fi
           if [ "$HAS_TENANCY" = "true" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
