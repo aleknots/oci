@@ -86,6 +86,10 @@ env:
   # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático. No automático, antes de cada tentativa do apply
   # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
   TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
+  # Tamanho do srv-k8s-01. Pedir menos (1 OCPU / 6 GB) costuma passar antes quando falta capacidade ARM;
+  # depois de criado, voltar para 2 / 12 redimensiona a VM no lugar (ela reinicia).
+  TF_VAR_master_ocpus: ${{ vars.MASTER_OCPUS || '2' }}
+  TF_VAR_master_memory_in_gbs: ${{ vars.MASTER_MEMORY || '12' }}
   # Espera por capacidade ARM no apply (só quando falta máquina; com vaga, cria na hora).
   # Padrão: uma consulta por minuto (330 x 60 s = até ~5h30, dentro do limite de 6 h do job).
   # Vagas ARM no Always Free aparecem e somem em minutos: consultar mais vezes aumenta a chance.

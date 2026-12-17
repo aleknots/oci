@@ -43,7 +43,7 @@ flowchart LR
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
 - **Budget de US$ 5** (opcional, `budget-stack`): alerta por e-mail se a conta começar a gerar custo.
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
-- **AD escolhido sozinho**: a cada minuto a pipeline consulta a capacidade ARM e tenta criar o nó (no AD livre, ou girando entre os ADs, já que o relatório de capacidade costuma errar para menos); se a espera acabar, ela se relança sozinha até conseguir.
+- **AD escolhido sozinho**: a cada minuto a pipeline consulta a capacidade ARM e tenta criar o nó (no AD livre, ou girando entre os ADs, já que o relatório de capacidade costuma errar para menos); se a espera acabar, ela se relança sozinha até conseguir. Para pedir uma VM menor enquanto falta capacidade, use as variables `MASTER_OCPUS` e `MASTER_MEMORY` (ex.: 1 OCPU / 6 GB).
 - **State no Object Storage** com versionamento e lock (backend nativo `oci` do Terraform).
 
 ---
