@@ -182,6 +182,18 @@ jobs:
           terraform_version: 1.17.1
           terraform_wrapper: false
 
+      # Repo público = logs públicos. O filtro "mask-ocid" troca a parte única dos OCIDs por ***
+      # (ex.: ocid1.instance.oc1.iad.***) em tudo que o Terraform imprime.
+      - name: Filtro para esconder OCIDs nos logs
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/mask-ocid" <<'EOF'
+          #!/usr/bin/env bash
+          exec sed -u -E 's/(ocid1\.[a-z0-9]+\.[a-z0-9-]*\.[a-z0-9-]*\.)[a-z0-9]+/\1***/g'
+          EOF
+          chmod +x "$RUNNER_TEMP/bin/mask-ocid"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
       - name: Setup Python (OCI SDK para descobrir namespace e bucket)
         uses: actions/setup-python@v5
         with:
@@ -244,6 +256,7 @@ jobs:
           client = oci.object_storage.ObjectStorageClient(cfg)
           try:
               ns = client.get_namespace().data
+              print(f"::add-mask::{ns}")  # o namespace identifica a conta: fora dos logs públicos
           except oci.exceptions.ServiceError as e:
               print(f"::error::Falha ao autenticar na OCI ({e.status} {e.code}). Confira OCI_USER_OCID, OCI_FINGERPRINT, OCI_PRIVATE_KEY e se a API key está no usuário certo.")
               raise SystemExit(1)
@@ -335,7 +348,9 @@ jobs:
       - name: Terraform Plan
         if: (github.event_name != 'workflow_dispatch' && steps.pending.outputs.run != 'false') || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan' && inputs.destroy != true)
         working-directory: ${{ env.TARGET }}
-        run: terraform plan -no-color
+        run: |
+          set -o pipefail
+          terraform plan -no-color 2>&1 | mask-ocid
 
       - name: Terraform Apply
         id: apply
@@ -392,7 +407,7 @@ jobs:
             fi
             echo "::group::terraform apply (tentativa $attempt de $APPLY_MAX_ATTEMPTS, AD ${ad/#0/automático})"
             set +e
-            TF_VAR_k8s_availability_domain="$ad" TF_VAR_k8s_ad_offset=$((attempt - 1)) terraform apply -auto-approve -no-color 2>&1 | tee /tmp/apply.log
+            TF_VAR_k8s_availability_domain="$ad" TF_VAR_k8s_ad_offset=$((attempt - 1)) terraform apply -auto-approve -no-color 2>&1 | mask-ocid | tee /tmp/apply.log
             rc=${PIPESTATUS[0]}
             set -e
             echo "::endgroup::"
@@ -412,7 +427,7 @@ jobs:
           {
             echo "### Outputs de \`$TARGET\`"
             echo '```'
-            terraform output -no-color
+            terraform output -no-color | mask-ocid
             echo '```'
             echo "### Próximos passos"
             if [ "$TARGET" = "iac/remote-backend-stack" ]; then
@@ -450,4 +465,5 @@ jobs:
             echo "::error::Confirmação '$CONFIRM' diferente de '$TARGET'. Destroy cancelado."
             exit 1
           fi
-          terraform destroy -auto-approve -no-color
+          set -o pipefail
+          terraform destroy -auto-approve -no-color 2>&1 | mask-ocid
