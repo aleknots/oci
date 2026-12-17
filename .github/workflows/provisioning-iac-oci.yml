@@ -94,6 +94,9 @@ env:
   APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '60' }}
   # Teto de tempo da espera (segundos), qualquer que seja o número de consultas: 5h30.
   APPLY_MAX_SECONDS: '19800'
+  # true = só roda o apply quando o relatório de capacidade aponta um AD livre. Padrão false: tenta
+  # criar a cada consulta, porque o relatório é uma estimativa e costuma errar para menos.
+  ARM_CAPACITY_GATE: ${{ vars.ARM_CAPACITY_GATE || 'false' }}
   # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
   APPLY_RELAUNCH: ${{ vars.APPLY_RELAUNCH || 'true' }}
   # budget-stack: valor mensal em USD (variable opcional) e e-mail dos alertas (secret; não vai para o repositório)
@@ -340,7 +343,9 @@ jobs:
           # O que já foi criado fica no state: cada nova tentativa cria só o que faltou.
           # main-stack com AD automático: antes de cada tentativa, consulta a capacidade ARM.
           #   - há AD livre: o apply usa esse AD;
-          #   - nenhum AD livre: espera e consulta de novo, sem rodar o terraform;
+          #   - nenhum AD livre: tenta o apply mesmo assim, girando entre os ADs. O relatório de
+          #     capacidade é uma estimativa e costuma dizer "sem vaga" quando um pedido de criação
+          #     real passaria (variable ARM_CAPACITY_GATE = true volta a só esperar, sem apply);
           #   - consulta indisponível (ex.: falta permissão): rodízio de AD a cada tentativa.
           auto_ad=false
           if [ "$TARGET" = "iac/main-stack" ] && [ "$TF_VAR_k8s_availability_domain" = "0" ]; then auto_ad=true; fi
@@ -365,6 +370,10 @@ jobs:
               GITHUB_OUTPUT=/tmp/capacity.out GITHUB_STEP_SUMMARY='' python "$GITHUB_WORKSPACE/iac/scripts/check-arm-capacity.py"
               checked=$(sed -n 's/^checked=//p' /tmp/capacity.out)
               free_ad=$(sed -n 's/^ad=//p' /tmp/capacity.out)
+              if [ "$checked" = "true" ] && [ "$free_ad" = "0" ] && [ "$ARM_CAPACITY_GATE" != "true" ]; then
+                echo "Relatório de capacidade sem vaga: tentando o apply mesmo assim (AD em rodízio)."
+                checked=false
+              fi
               if [ "$checked" = "true" ] && [ "$free_ad" = "0" ]; then
                 if out_of_budget; then
                   echo "::error::Nenhum AD com capacidade ARM após $attempt consultas ($((SECONDS / 60)) min). Rode de novo mais tarde ou veja docs/00-do-zero.md (Problemas comuns)."
