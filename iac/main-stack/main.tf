@@ -50,10 +50,14 @@ locals {
     ? local.ad_names[min(var.k8s_availability_domain, length(local.ad_names)) - 1]
   : local.k8s_ad_pool[var.k8s_ad_offset % length(local.k8s_ad_pool)])
 
-  # Soma dos recursos ARM (Ampere A1) pedidos, para conferir o limite Always Free
-  a1_instance_count = 1 + var.worker_count
-  a1_total_ocpus    = var.master_ocpus + var.worker_count * var.worker_ocpus
-  a1_total_memory   = var.master_memory_in_gbs + var.worker_count * var.worker_memory_in_gbs
+  # Bastion com shape Flex (ex.: A1.Flex onde não há E2.1.Micro) precisa de shape_config
+  bastion_is_flex = endswith(var.bastion_shape, ".Flex")
+  bastion_is_a1   = var.bastion_shape == var.instance_shape
+
+  # Soma dos recursos ARM (Ampere A1) pedidos, para conferir o limite Always Free (inclui o Bastion se ele for A1)
+  a1_instance_count = 1 + var.worker_count + (local.bastion_is_a1 ? 1 : 0)
+  a1_total_ocpus    = var.master_ocpus + var.worker_count * var.worker_ocpus + (local.bastion_is_a1 ? var.bastion_ocpus : 0)
+  a1_total_memory   = var.master_memory_in_gbs + var.worker_count * var.worker_memory_in_gbs + (local.bastion_is_a1 ? var.bastion_memory_in_gbs : 0)
   total_boot_gbs    = (2 + var.worker_count) * tonumber(var.boot_volume_size_in_gbs)
 
   ssh_public_key = trimspace(file(var.ssh_public_key_path))
@@ -86,7 +90,8 @@ data "oci_core_images" "srv_k8s_image" {
 }
 
 # ------------------------------------------------------------------------------
-# 1. BASTION HOST (srv-bst-<região>-01: AMD x86_64 VM.Standard.E2.1.Micro, sub-rede pública)
+# 1. BASTION HOST (srv-bst-<região>-01, sub-rede pública)
+#    Padrão: AMD x86_64 VM.Standard.E2.1.Micro. Sem ele na região: VM.Standard.A1.Flex (bastion_shape).
 # ------------------------------------------------------------------------------
 resource "oci_core_instance" "srv_bst_01" {
   availability_domain = local.bastion_ad
@@ -96,6 +101,14 @@ resource "oci_core_instance" "srv_bst_01" {
 
   freeform_tags = merge(local.compute_tags, { Role = "bastion" })
   defined_tags  = local.defined_tags
+
+  dynamic "shape_config" {
+    for_each = local.bastion_is_flex ? [1] : []
+    content {
+      ocpus         = var.bastion_ocpus
+      memory_in_gbs = var.bastion_memory_in_gbs
+    }
+  }
 
   create_vnic_details {
     subnet_id        = local.public_subnet_id
@@ -124,6 +137,10 @@ resource "oci_core_instance" "srv_bst_01" {
     precondition {
       condition     = local.network_ready
       error_message = "A rede ainda não existe (outputs da network-stack vazios). Rode antes: Run workflow > stack = iac/network-stack > action = apply."
+    }
+    precondition {
+      condition     = length(local.bastion_ads) > 0
+      error_message = "O shape ${var.bastion_shape} do Bastion não existe em nenhum AD desta região (ex.: eu-madrid-3 não tem o E2.1.Micro). Crie a variable BASTION_SHAPE = VM.Standard.A1.Flex no environment da conta e use MASTER_OCPUS = 1 e MASTER_MEMORY = 6."
     }
     precondition {
       condition     = length(data.oci_core_images.srv_bst_image.images) > 0
@@ -195,7 +212,7 @@ resource "oci_core_instance" "srv_k8s_01" {
     # Trava de custo: impede que o plan crie mais do que o Always Free cobre.
     precondition {
       condition     = !var.enforce_always_free || (local.a1_instance_count <= 2 && local.a1_total_ocpus <= 2 && local.a1_total_memory <= 12)
-      error_message = "Acima do Always Free para Ampere A1 (máx. 2 instâncias, 2 OCPUs e 12 GB no total). Pedido: ${local.a1_instance_count} instâncias, ${local.a1_total_ocpus} OCPUs, ${local.a1_total_memory} GB. Reduza master/worker ou defina enforce_always_free = false (o excedente será COBRADO)."
+      error_message = "Acima do Always Free para Ampere A1 (máx. 2 instâncias, 2 OCPUs e 12 GB no total). Pedido: ${local.a1_instance_count} instâncias, ${local.a1_total_ocpus} OCPUs, ${local.a1_total_memory} GB. Reduza master/worker (com Bastion A1, use MASTER_OCPUS = 1 e MASTER_MEMORY = 6) ou defina enforce_always_free = false (o excedente será COBRADO)."
     }
     precondition {
       condition     = var.cluster_mode == "kubeadm" || var.worker_count == 0

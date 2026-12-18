@@ -141,11 +141,24 @@ variable "pod_network_cidr" {
   default     = "10.244.0.0/16"
 }
 
-# Bastion Host (AMD Micro Always Free)
+# Bastion Host. Padrão: AMD Micro Always Free (E2.1.Micro). Regiões novas, como eu-madrid-3,
+# não têm o E2.1.Micro: use VM.Standard.A1.Flex (1 OCPU / 6 GB), que conta no limite A1 do Always Free.
 variable "bastion_shape" {
   type        = string
-  description = "Shape para o Bastion Host (AMD x86_64 Always Free)"
+  description = "Shape para o Bastion Host: VM.Standard.E2.1.Micro (padrão) ou VM.Standard.A1.Flex onde não houver o Micro"
   default     = "VM.Standard.E2.1.Micro"
+}
+
+variable "bastion_ocpus" {
+  type        = number
+  description = "OCPUs do Bastion quando o shape for Flex (ex.: A1.Flex). Ignorado no E2.1.Micro"
+  default     = 1
+}
+
+variable "bastion_memory_in_gbs" {
+  type        = number
+  description = "Memória em GB do Bastion quando o shape for Flex. Ignorado no E2.1.Micro"
+  default     = 6
 }
 
 # ------------------------------------------------------------------------------

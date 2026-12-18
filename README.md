@@ -110,6 +110,14 @@ Cada conta OCI tem a sua tenancy, o seu usuário `svc_terraform` e a sua API key
 
 Variables por conta (ex.: `MASTER_OCPUS`, `K8S_AD`, `BASTION_ALLOWED_CIDR`) também podem ir em **Environment variables**, valendo só para aquela conta; criadas na aba **Variables** do repositório, valem para as duas.
 
+**Madrid 3 não tem o shape gratuito do Bastion (`VM.Standard.E2.1.Micro`).** No environment `madrid`, crie estas **Environment variables**: o Bastion vira uma VM ARM de 1 OCPU / 6 GB e o nó do cluster fica com 1 OCPU / 6 GB, somando os 2 OCPUs / 12 GB do Always Free.
+
+| Environment variable (`madrid`) | Valor |
+| :--- | :--- |
+| `BASTION_SHAPE` | `VM.Standard.A1.Flex` |
+| `MASTER_OCPUS` | `1` |
+| `MASTER_MEMORY` | `6` |
+
 ## Pipeline
 
 **Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, escolha a conta (`account`) e rode, um de cada vez por conta:

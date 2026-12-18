@@ -163,6 +163,11 @@ jobs:
       # depois de criado, voltar para 2 / 12 redimensiona a VM no lugar (ela reinicia).
       TF_VAR_master_ocpus: ${{ vars.MASTER_OCPUS || '2' }}
       TF_VAR_master_memory_in_gbs: ${{ vars.MASTER_MEMORY || '12' }}
+      # Bastion: E2.1.Micro (padrão). Em regiões sem ele (ex.: eu-madrid-3), variable BASTION_SHAPE =
+      # VM.Standard.A1.Flex no environment da conta: 1 OCPU / 6 GB, que somam no limite A1 com o srv-k8s.
+      TF_VAR_bastion_shape: ${{ vars.BASTION_SHAPE || 'VM.Standard.E2.1.Micro' }}
+      TF_VAR_bastion_ocpus: ${{ vars.BASTION_OCPUS || '1' }}
+      TF_VAR_bastion_memory_in_gbs: ${{ vars.BASTION_MEMORY || '6' }}
       # Espera por capacidade ARM no apply (só quando falta máquina; com vaga, cria na hora).
       # Padrão: uma consulta por minuto (330 x 60 s = até ~5h30, dentro do limite de 6 h do job).
       # Vagas ARM no Always Free aparecem e somem em minutos: consultar mais vezes aumenta a chance.
