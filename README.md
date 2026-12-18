@@ -77,11 +77,13 @@ flowchart LR
 | `OCI_COMPARTMENT_OCID` (padrão: compartimento raiz) | não |
 | `BUDGET_ALERT_EMAIL` (e-mail dos alertas da `budget-stack`) | só para o budget |
 
+Os secrets ficam **dentro de um GitHub Environment por conta OCI** (ex.: `ashburn` e `madrid`), não em Repository secrets: o mesmo repositório cuida de várias contas, cada uma com o seu state e a sua fila. O campo **account** do Run workflow escolhe a conta, e a variable de repositório `OCI_ACCOUNTS` (ex.: `["ashburn","madrid"]`) diz em quais contas rodam push, PR e o agendamento.
+
 Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-do-zero.md#passo-3-iam--grupo-usuário-e-política).
 
 ## Pipeline
 
-**Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, um de cada vez:
+**Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, escolha a conta (`account`) e rode, um de cada vez por conta:
 
 1. `iac/remote-backend-stack` + `apply` (bucket do state)
 2. `iac/network-stack` + `plan`, depois `apply` (rede)

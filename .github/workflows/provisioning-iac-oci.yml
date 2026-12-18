@@ -7,6 +7,9 @@ name: Terraform OCI (Plan, Apply, Destroy)
 #   Opcional, a qualquer momento depois do 1: iac/budget-stack + plan / apply (budget de US$ 5 com alertas por e-mail)
 # Destroy na ordem inversa: main-stack, depois network-stack.
 # Em push/PR que altere iac/**, roda apenas o PLAN da network-stack e da main-stack.
+# Contas OCI: cada conta é um GitHub Environment (Settings > Environments) com os próprios secrets
+# e variables. No Run workflow, o campo "account" escolhe a conta; push, PR e agendamento rodam
+# em todas as contas da variable de repositório OCI_ACCOUNTS (ex.: ["ashburn","madrid"]).
 
 on:
   push:
@@ -21,6 +24,14 @@ on:
       - '.github/workflows/provisioning-iac-oci.yml'
   workflow_dispatch:
     inputs:
+      account:
+        description: 'Conta OCI (GitHub Environment com os secrets dela)'
+        required: true
+        default: 'ashburn'
+        type: choice
+        options:
+          - 'ashburn'
+          - 'madrid'
       stack:
         description: 'Stack (pasta) a executar'
         required: true
@@ -59,61 +70,14 @@ on:
     # criado, ou se a main-stack for destruída, não faz nada. Remova este bloco com o nó criado.
     - cron: '13,43 * * * *'
 
-# Nunca duas execuções mexendo no mesmo state ao mesmo tempo
-concurrency:
-  group: terraform-oci
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 env:
   TF_IN_AUTOMATION: 'true'
   TF_INPUT: 'false'
-  STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
   OCI_KEY_FILE: /home/runner/.oci/oci_api_key.pem
   SSH_KEY_FILE: /home/runner/.oci/ssh_public_key.pub
-  # Variáveis do Terraform (TF_VAR_<nome>) a partir dos secrets: nada de credencial gravada em arquivo .tfvars
-  TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
-  TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
-  TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
-  TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID || secrets.OCI_TENANCY_OCID }}
-  TF_VAR_region: ${{ secrets.OCI_REGION }}
-  TF_VAR_private_key_path: /home/runner/.oci/oci_api_key.pem
-  TF_VAR_ssh_public_key_path: /home/runner/.oci/ssh_public_key.pub
-  TF_VAR_bucket_name: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
-  TF_VAR_bastion_allowed_cidr: ${{ vars.BASTION_ALLOWED_CIDR || '0.0.0.0/0' }}
-  # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático. No automático, antes de cada tentativa do apply
-  # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
-  TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
-  # Tamanho do srv-k8s-01. Pedir menos (1 OCPU / 6 GB) costuma passar antes quando falta capacidade ARM;
-  # depois de criado, voltar para 2 / 12 redimensiona a VM no lugar (ela reinicia).
-  TF_VAR_master_ocpus: ${{ vars.MASTER_OCPUS || '2' }}
-  TF_VAR_master_memory_in_gbs: ${{ vars.MASTER_MEMORY || '12' }}
-  # Espera por capacidade ARM no apply (só quando falta máquina; com vaga, cria na hora).
-  # Padrão: uma consulta por minuto (330 x 60 s = até ~5h30, dentro do limite de 6 h do job).
-  # Vagas ARM no Always Free aparecem e somem em minutos: consultar mais vezes aumenta a chance.
-  # Abaixo de 30 s a OCI pode responder 429 TooManyRequests.
-  APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '330' }}
-  APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '60' }}
-  # Teto de tempo da espera (segundos), qualquer que seja o número de consultas: 5h30.
-  APPLY_MAX_SECONDS: '19800'
-  # true = só roda o apply quando o relatório de capacidade aponta um AD livre. Padrão false: tenta
-  # criar a cada consulta, porque o relatório é uma estimativa e costuma errar para menos.
-  ARM_CAPACITY_GATE: ${{ vars.ARM_CAPACITY_GATE || 'false' }}
-  # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
-  APPLY_RELAUNCH: ${{ vars.APPLY_RELAUNCH || 'true' }}
-  # budget-stack: valor mensal em USD (variable opcional) e e-mail dos alertas (secret; não vai para o repositório)
-  TF_VAR_budget_amount: ${{ vars.BUDGET_AMOUNT || '5' }}
-  TF_VAR_alert_email: ${{ secrets.BUDGET_ALERT_EMAIL }}
-  # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
-  TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
-  TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
-  TF_VAR_owner: ${{ vars.TAG_OWNER || github.repository_owner }}
-  TF_VAR_cost_center: ${{ vars.TAG_COST_CENTER || 'always-free' }}
-  TF_VAR_repository: ${{ github.repository }}
-  TF_VAR_extra_tags: ${{ vars.TAG_EXTRA || '{}' }}
-  TF_VAR_defined_tags: ${{ vars.TAG_DEFINED || '{}' }}
 
 jobs:
   # Num fork recém-criado, sem secrets, o push não deve falhar: apenas avisa e para.
@@ -125,7 +89,9 @@ jobs:
     steps:
       - id: check
         env:
-          HAS_TENANCY: ${{ secrets.OCI_TENANCY_OCID != '' }}
+          # Run workflow: segue sempre (o job terraform aponta o que faltar). Push, PR e agendamento:
+          # só rodam se a variable de repositório OCI_ACCOUNTS lista as contas (environments) prontas.
+          HAS_ACCOUNTS: ${{ github.event_name == 'workflow_dispatch' || vars.OCI_ACCOUNTS != '' }}
           # Nomes que a pipeline lê de Variables; se estiverem em Secrets, são ignorados
           VARS_AS_SECRETS: >-
             ${{ format('{0}{1}{2}{3}{4}',
@@ -146,16 +112,15 @@ jobs:
           if [ $((MAX_ATTEMPTS * RETRY_WAIT)) -gt 19800 ]; then
             echo "::notice::APPLY_MAX_ATTEMPTS ($MAX_ATTEMPTS) x APPLY_RETRY_WAIT (${RETRY_WAIT}s) passa de 5h30: a espera para no teto de 5h30 mesmo assim (limite de 6 h do job) e o apply se relança."
           fi
-          if [ "$HAS_TENANCY" = "true" ]; then
+          if [ "$HAS_ACCOUNTS" = "true" ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Secrets da OCI ainda não configurados. Siga docs/00-do-zero.md (passo 5) e rode o workflow de novo."
-            [ "${{ github.event_name }}" != "workflow_dispatch" ] || exit 1
+            echo "::warning::Variable OCI_ACCOUNTS não definida: push, PR e agendamento não rodam. Siga docs/00-do-zero.md (passo 5)."
           fi
 
   terraform:
-    name: Terraform ${{ matrix.stack }}
+    name: ${{ matrix.account }} · ${{ matrix.stack }}
     needs: check
     if: needs.check.outputs.configured == 'true'
     runs-on: ubuntu-latest
@@ -163,14 +128,65 @@ jobs:
     permissions:
       contents: read
       actions: write # o passo "Relançar apply" dispara um novo Run workflow
-    # Run workflow: só a stack escolhida. Push/PR: plan da network-stack e depois da main-stack.
+    # Secrets e variables da conta escolhida (GitHub Environment com o nome da conta)
+    environment: ${{ matrix.account }}
+    # Nunca duas execuções mexendo no mesmo state ao mesmo tempo; contas diferentes rodam em paralelo
+    concurrency:
+      group: terraform-oci-${{ matrix.account }}
+      cancel-in-progress: false
+    # Run workflow: só a conta e a stack escolhidas. Push/PR: em cada conta de OCI_ACCOUNTS, plan da
+    # network-stack e depois da main-stack (um de cada vez). Agendamento: main-stack de cada conta, em paralelo.
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: ${{ github.event_name == 'schedule' && 4 || 1 }}
       matrix:
+        account: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.account) || vars.OCI_ACCOUNTS || '["ashburn"]') }}
         stack: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.stack) || github.event_name == 'schedule' && '["iac/main-stack"]' || '["iac/network-stack","iac/main-stack"]') }}
     env:
       TARGET: ${{ matrix.stack }}
+      ACCOUNT: ${{ matrix.account }}
+      STATE_BUCKET: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
+      # Variáveis do Terraform (TF_VAR_<nome>) a partir dos secrets: nada de credencial gravada em arquivo .tfvars
+      TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID || secrets.OCI_TENANCY_OCID }}
+      TF_VAR_region: ${{ secrets.OCI_REGION }}
+      TF_VAR_private_key_path: /home/runner/.oci/oci_api_key.pem
+      TF_VAR_ssh_public_key_path: /home/runner/.oci/ssh_public_key.pub
+      TF_VAR_bucket_name: ${{ vars.TF_STATE_BUCKET || 'iac-tfstate-bucket' }}
+      TF_VAR_bastion_allowed_cidr: ${{ vars.BASTION_ALLOWED_CIDR || '0.0.0.0/0' }}
+      # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático. No automático, antes de cada tentativa do apply
+      # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
+      TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
+      # Tamanho do srv-k8s-01. Pedir menos (1 OCPU / 6 GB) costuma passar antes quando falta capacidade ARM;
+      # depois de criado, voltar para 2 / 12 redimensiona a VM no lugar (ela reinicia).
+      TF_VAR_master_ocpus: ${{ vars.MASTER_OCPUS || '2' }}
+      TF_VAR_master_memory_in_gbs: ${{ vars.MASTER_MEMORY || '12' }}
+      # Espera por capacidade ARM no apply (só quando falta máquina; com vaga, cria na hora).
+      # Padrão: uma consulta por minuto (330 x 60 s = até ~5h30, dentro do limite de 6 h do job).
+      # Vagas ARM no Always Free aparecem e somem em minutos: consultar mais vezes aumenta a chance.
+      # Abaixo de 30 s a OCI pode responder 429 TooManyRequests.
+      APPLY_MAX_ATTEMPTS: ${{ vars.APPLY_MAX_ATTEMPTS || '330' }}
+      APPLY_RETRY_WAIT: ${{ vars.APPLY_RETRY_WAIT || '60' }}
+      # Teto de tempo da espera (segundos), qualquer que seja o número de consultas: 5h30.
+      APPLY_MAX_SECONDS: '19800'
+      # true = só roda o apply quando o relatório de capacidade aponta um AD livre. Padrão false: tenta
+      # criar a cada consulta, porque o relatório é uma estimativa e costuma errar para menos.
+      ARM_CAPACITY_GATE: ${{ vars.ARM_CAPACITY_GATE || 'false' }}
+      # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
+      APPLY_RELAUNCH: ${{ vars.APPLY_RELAUNCH || 'true' }}
+      # budget-stack: valor mensal em USD (variable opcional) e e-mail dos alertas (secret; não vai para o repositório)
+      TF_VAR_budget_amount: ${{ vars.BUDGET_AMOUNT || '5' }}
+      TF_VAR_alert_email: ${{ secrets.BUDGET_ALERT_EMAIL }}
+      # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
+      TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}
+      TF_VAR_environment: ${{ vars.TAG_ENVIRONMENT || 'lab' }}
+      TF_VAR_owner: ${{ vars.TAG_OWNER || github.repository_owner }}
+      TF_VAR_cost_center: ${{ vars.TAG_COST_CENTER || 'always-free' }}
+      TF_VAR_repository: ${{ github.repository }}
+      TF_VAR_extra_tags: ${{ vars.TAG_EXTRA || '{}' }}
+      TF_VAR_defined_tags: ${{ vars.TAG_DEFINED || '{}' }}
 
     steps:
       - name: Checkout
@@ -208,7 +224,7 @@ jobs:
           missing=0
           for pair in TF_VAR_tenancy_ocid:OCI_TENANCY_OCID TF_VAR_user_ocid:OCI_USER_OCID TF_VAR_fingerprint:OCI_FINGERPRINT TF_VAR_region:OCI_REGION; do
             v="${pair%%:*}"; secret="${pair##*:}"
-            if [ -z "${!v}" ]; then echo "::error::Secret $secret ausente (Settings > Secrets and variables > Actions)."; missing=1; fi
+            if [ -z "${!v}" ]; then echo "::error::Secret $secret ausente (Settings > Environments > $ACCOUNT)."; missing=1; fi
           done
           [ "$missing" -eq 0 ] || exit 1
 
@@ -452,8 +468,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh workflow run provisioning-iac-oci.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f stack=iac/main-stack -f action=apply
-          echo "::notice::Sem capacidade ARM nesta execução: novo apply da main-stack disparado; ele continua tentando."
+            -f account="$ACCOUNT" -f stack=iac/main-stack -f action=apply
+          echo "::notice::Sem capacidade ARM nesta execução: novo apply da main-stack ($ACCOUNT) disparado; ele continua tentando."
 
       - name: Terraform Destroy (network-stack, main-stack ou budget-stack)
         if: github.event_name == 'workflow_dispatch' && inputs.destroy == true && env.TARGET != 'iac/remote-backend-stack'

@@ -262,6 +262,8 @@ Código da home region → identificador (as mais comuns):
 | `SJC` | `us-sanjose-1` | US West (San Jose) |
 | `ORD` | `us-chicago-1` | US Midwest (Chicago) |
 | `FRA` | `eu-frankfurt-1` | Germany Central (Frankfurt) |
+| `MAD` | `eu-madrid-1` | Spain Central (Madrid) |
+| `ORF` | `eu-madrid-3` | Spain Central (Madrid 3), 1 AD só: sem rodízio de AD |
 
 Lista completa: [Regions and Availability Domains](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm).
 
@@ -283,7 +285,13 @@ Saída parecida com `ssh-ed25519 AAAAC3Nza... oci-lab`: essa linha é a **chave 
 
 ### 5.2 Secrets do GitHub
 
-No seu fork: **Settings** → **Secrets and variables** → **Actions** → aba **Secrets** → **New repository secret**, um por linha:
+Cada conta OCI é um **GitHub Environment** com os próprios secrets e variables. Assim o mesmo repositório cuida de mais de uma conta (ex.: uma em Ashburn e outra em Madrid), cada uma com o seu state e a sua fila de execuções.
+
+1. No seu fork: **Settings** → **Environments** → **New environment**, com o nome da conta. Os nomes aceitos são os do campo **account** do Run workflow (`ashburn` e `madrid`; para outros, edite as `options` do input `account` no workflow).
+2. Dentro do environment: **Environment secrets** → **Add environment secret**, um por linha da tabela abaixo.
+3. Em **Settings** → **Secrets and variables** → **Actions** → aba **Variables** → **New repository variable**: crie `OCI_ACCOUNTS` com as contas prontas, em JSON (ex.: `["ashburn"]` ou `["ashburn","madrid"]`). Push, PR e o agendamento rodam nessas contas; sem ela, só o Run workflow roda.
+
+> **Não deixe secrets da OCI em Repository secrets.** Um secret do repositório vale para todos os environments que não tiverem um com o mesmo nome: se faltar, por exemplo, `OCI_COMPARTMENT_OCID` no environment `madrid`, o de outra conta seria usado. Mantenha todos os secrets abaixo **dentro de cada environment**.
 
 | Secret | Valor | Obrigatório |
 | :--- | :--- | :-: |
@@ -300,7 +308,7 @@ Para copiar o `.pem` inteiro: abra no Bloco de Notas/VS Code, `Ctrl+A`, `Ctrl+C`
 
 Opcional, aba **Variables** (não são segredo):
 
-> **Atenção:** crie estas na aba **Variables** (botão **New repository variable**), não em **Secrets**. A pipeline lê os nomes abaixo só de Variables: salvos como secret, eles são ignorados e valem os padrões (a pipeline avisa no início da execução).
+> **Atenção:** crie estas como **variables**, não como secrets: em **Environment variables** do environment da conta (vale só para ela) ou em **Settings** → **Secrets and variables** → **Actions** → aba **Variables** (vale para todas as contas; a do environment tem prioridade). A pipeline lê os nomes abaixo só de Variables: salvos como secret, eles são ignorados e valem os padrões (a pipeline avisa no início da execução).
 
 | Variable | Exemplo | Para quê |
 | :--- | :--- | :--- |
@@ -325,10 +333,11 @@ Opcional, aba **Variables** (não são segredo):
 
 ## Passo 6: Rodar a pipeline
 
-No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. O formulário tem 4 campos:
+No seu fork: **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**. O formulário tem 5 campos:
 
 | Campo | Para quê |
 | :--- | :--- |
+| **Conta OCI** (`account`) | qual conta (environment do passo 5.2) usar: `ashburn` ou `madrid`. Cada conta tem o próprio state e a própria fila, então dá para rodar as duas ao mesmo tempo |
 | **Stack (pasta) a executar** (`stack`) | `iac/remote-backend-stack` (bucket do state), `iac/network-stack` (rede) `iac/main-stack` (VMs, Kubernetes, agendamentos) ou `iac/budget-stack` (budget de custo, [passo 6.1](#61-budget-de-custo-us-5)) |
 | **Action** (`action`) | `plan` só mostra o que mudaria; `apply` cria/altera de verdade |
 | **Destroy** | apaga a `main-stack`, a `network-stack` ou a `budget-stack` (veja "Dia a dia") |
@@ -348,9 +357,9 @@ Opcional, a qualquer momento depois da linha 1: o budget de custo da `budget-sta
 
 Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do Bastion e comandos prontos).
 
-Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network-stack e da main-stack (nunca cria nada sozinho).
+Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network-stack e da main-stack, em cada conta listada na variable `OCI_ACCOUNTS` (nunca cria nada sozinho).
 
-**Se não houver nó ARM livre na linha 5**, você não precisa fazer nada: cada execução do `apply` da `main-stack` espera **até ~5h30** por uma vaga, consultando a cada minuto, tentando criar a VM em cada uma (com vaga, termina em minutos). O relatório de capacidade só escolhe o AD: mesmo quando ele diz que não há vaga, a pipeline tenta, porque ele costuma errar para menos. Se a espera acabar sem vaga, a execução falha e o passo **Relançar apply** dispara sozinho um novo `apply` da `main-stack`, que entra na fila e continua tentando, até o nó ser criado. Para parar a sequência, cancele a execução em andamento (**Cancel workflow**) ou crie a variable `APPLY_RELAUNCH` = `false`. Além disso, há um **agendamento a cada 30 minutos** (evento `schedule` em **Actions**) que faz o mesmo sem você rodar nada; o GitHub não garante esses disparos (pode atrasar ou pular), então ele é só reserva. Enquanto um `apply` espera, os disparos agendados ficam na fila e o GitHub cancela os repetidos (aparecem como *cancelled* na lista, é normal). O agendamento só age quando o Bastion já existe e a `srv-k8s-01` ainda não: depois que o nó é criado, ou se você destruir a `main-stack`, as execuções agendadas terminam em segundos sem mexer em nada (o passo **[schedule] Nó ARM pendente?** diz o motivo). Quando o nó existir, apague o bloco `schedule:` de `.github/workflows/provisioning-iac-oci.yml`. O GitHub desliga agendamentos de repositórios sem atividade há 60 dias e pode atrasar disparos em horários de pico.
+**Se não houver nó ARM livre na linha 5**, você não precisa fazer nada: cada execução do `apply` da `main-stack` espera **até ~5h30** por uma vaga, consultando a cada minuto, tentando criar a VM em cada uma (com vaga, termina em minutos). O relatório de capacidade só escolhe o AD: mesmo quando ele diz que não há vaga, a pipeline tenta, porque ele costuma errar para menos. Se a espera acabar sem vaga, a execução falha e o passo **Relançar apply** dispara sozinho um novo `apply` da `main-stack`, que entra na fila e continua tentando, até o nó ser criado. Para parar a sequência, cancele a execução em andamento (**Cancel workflow**) ou crie a variable `APPLY_RELAUNCH` = `false`. O relançamento continua na mesma conta. Além disso, há um **agendamento a cada 30 minutos** (evento `schedule` em **Actions**) que faz o mesmo sem você rodar nada, em cada conta de `OCI_ACCOUNTS`, em paralelo; o GitHub não garante esses disparos (pode atrasar ou pular), então ele é só reserva. Enquanto um `apply` espera, os disparos agendados ficam na fila e o GitHub cancela os repetidos (aparecem como *cancelled* na lista, é normal). O agendamento só age quando o Bastion já existe e a `srv-k8s-01` ainda não: depois que o nó é criado, ou se você destruir a `main-stack`, as execuções agendadas terminam em segundos sem mexer em nada (o passo **[schedule] Nó ARM pendente?** diz o motivo). Quando o nó existir, apague o bloco `schedule:` de `.github/workflows/provisioning-iac-oci.yml`. O GitHub desliga agendamentos de repositórios sem atividade há 60 dias e pode atrasar disparos em horários de pico.
 
 ### 6.1 Budget de custo (US$ 5)
 
