@@ -83,6 +83,33 @@ Os secrets ficam **dentro de um GitHub Environment por conta OCI** (ex.: `ashbur
 
 Como obter cada um e a política IAM necessária: [docs/00-do-zero.md](docs/00-do-zero.md#passo-3-iam--grupo-usuário-e-política).
 
+### Passo a passo: environments `ashburn` e `madrid`
+
+Cada conta OCI tem a sua tenancy, o seu usuário `svc_terraform` e a sua API key: faça os passos 3 e 4 do [guia](docs/00-do-zero.md) **em cada conta** antes de cadastrar os secrets dela.
+
+1. **Settings** → **Environments** → **New environment** → nome `ashburn` → **Configure environment**.
+2. Na tela *Configure ashburn*:
+   - **Required reviewers** e **Wait timer**: deixe **desmarcados**. Com eles, toda execução (inclusive o agendamento e o relançamento automático do apply) fica parada esperando aprovação.
+   - **Deployment branches and tags**: deixe `No restriction`.
+   - **Environment secrets** → **Add environment secret**, um por linha da tabela abaixo, com os dados da conta de Ashburn.
+3. Repita os passos 1 e 2 com o nome `madrid` e os dados da conta de Madrid.
+4. **Settings** → **Secrets and variables** → **Actions** → aba **Variables** → **New repository variable**: `OCI_ACCOUNTS` = `["ashburn","madrid"]`.
+5. Na aba **Secrets** da mesma tela, apague os **Repository secrets** que sobraram de antes dos environments. Um secret do repositório vale para todo environment que não tiver um com o mesmo nome, e uma conta acabaria usando o valor da outra.
+6. **Actions** → **Terraform OCI (Plan, Apply, Destroy)** → **Run workflow**: escolha a conta em **account** e rode a [ordem da pipeline](#pipeline) para cada uma.
+
+| Secret | `ashburn` | `madrid` |
+| :--- | :--- | :--- |
+| `OCI_TENANCY_OCID` | OCID da tenancy de Ashburn | OCID da tenancy de Madrid |
+| `OCI_USER_OCID` | OCID do `svc_terraform` de Ashburn | OCID do `svc_terraform` de Madrid |
+| `OCI_FINGERPRINT` | fingerprint da API key de Ashburn | fingerprint da API key de Madrid |
+| `OCI_PRIVATE_KEY` | `.pem` inteiro da API key de Ashburn | `.pem` inteiro da API key de Madrid |
+| `OCI_REGION` | `us-ashburn-1` | `eu-madrid-3` |
+| `OCI_COMPARTMENT_OCID` | OCID da tenancy (ou de um compartimento) de Ashburn | OCID da tenancy (ou de um compartimento) de Madrid |
+| `SSH_PUBLIC_KEY` | sua chave pública SSH | a mesma chave (ou outra, se preferir) |
+| `BUDGET_ALERT_EMAIL` | e-mail dos alertas (opcional) | e-mail dos alertas (opcional) |
+
+Variables por conta (ex.: `MASTER_OCPUS`, `K8S_AD`, `BASTION_ALLOWED_CIDR`) também podem ir em **Environment variables**, valendo só para aquela conta; criadas na aba **Variables** do repositório, valem para as duas.
+
 ## Pipeline
 
 **Actions → Terraform OCI (Plan, Apply, Destroy) → Run workflow**, escolha a conta (`account`) e rode, um de cada vez por conta:
