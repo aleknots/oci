@@ -89,6 +89,18 @@ Faça este passo logado com o **seu usuário administrador** (o que criou a cont
 
 A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio** (o `Default`). Não procure "Groups" direto no menu; ele fica dentro do domínio.
 
+**Tags dos três itens.** O grupo, o usuário e a política são criados à mão, então o Terraform não põe tag neles: coloque estas 5 **free-form tags** em cada um, na seção **Tags** da tela de criação (ela vem recolhida, no fim do formulário; clique em **Add tag**, deixe **Namespace** = `None (add a free-form tag)`). Assim eles aparecem junto com o resto do lab nos filtros por tag. Se já criou sem elas, abra o item → aba **Tags** → **Add**.
+
+| Tag key | Tag value |
+| :--- | :--- |
+| `Project` | `k8s-lab` |
+| `Owner` | seu usuário do GitHub (o mesmo da tag `Owner` que o Terraform aplica, passo 3.4) |
+| `ManagedBy` | `console` (criado à mão, não pelo Terraform) |
+| `Environment` | `lab` |
+| `Component` | `iam` |
+
+As tags `Oracle-Tags.CreatedBy` e `Oracle-Tags.CreatedOn` a OCI põe sozinha; não precisa criar.
+
 ### 3.1 Grupo `TerraformGroup`
 
 1. Menu ☰ (canto superior esquerdo) → **Identity & Security** → **Domains**.
@@ -100,6 +112,7 @@ A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio
    - **Description**: `Usuarios de automacao do Terraform`
    - Deixe *User can request access* desmarcado.
    - Não marque nenhum usuário ainda (o `svc_terraform` não existe).
+   - **Tags**: as 5 da tabela acima.
 6. **Create**.
 
 ### 3.2 Usuário `svc_terraform`
@@ -116,7 +129,8 @@ A OCI usa **Identity Domains**: usuários e grupos ficam **dentro de um domínio
 | **Email** | um e-mail seu; prefira um **diferente** do e-mail do administrador | no Gmail use um alias: `seunome+svc@gmail.com` chega na mesma caixa e evita confundir os dois usuários |
 
 3. Em **Groups**, digite `Terraform` na busca e marque **TerraformGroup**. (Se ele não aparecer, volte ao 3.1.)
-4. **Create**.
+4. Em **Tags** (logo abaixo de Groups), as 5 da tabela do início do passo 3.
+5. **Create**.
 
 O que esperar depois:
 
@@ -161,7 +175,8 @@ Allow group 'Default'/'TerraformGroup' to manage usage-budgets in tenancy
 Allow any-user to manage instance-family in tenancy where request.principal.type='resourceschedule'
 ```
 
-5. **Create**. Se der erro de sintaxe, confira se o grupo se chama exatamente `TerraformGroup` e o domínio `Default` (maiúsculas contam).
+5. Em **Tags** (fim do formulário), as 5 da tabela do início do passo 3.
+6. **Create**. Se der erro de sintaxe, confira se o grupo se chama exatamente `TerraformGroup` e o domínio `Default` (maiúsculas contam).
 
 | Linha | Para quê |
 | :--- | :--- |
@@ -176,7 +191,7 @@ Allow any-user to manage instance-family in tenancy where request.principal.type
 
 Em ambiente corporativo todo recurso tem dono, centro de custo e origem. As tags servem para filtrar no console, ratear custo (**Billing & Cost Management** → **Cost Analysis** agrupa por tag) e saber o que é gerenciado pelo Terraform (e não deve ser mexido à mão).
 
-**Tags que o Terraform aplica sozinho** (freeform tags, não exigem nada criado antes):
+O grupo, o usuário e a política do passo 3 recebem as tags à mão (tabela no início do passo 3). **Tags que o Terraform aplica sozinho** nos recursos que ele cria (freeform tags, não exigem nada criado antes):
 
 | Chave | Valor padrão | Como mudar (GitHub → **Settings** → **Secrets and variables** → **Actions** → aba **Variables**) | Onde |
 | :--- | :--- | :--- | :--- |
