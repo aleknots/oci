@@ -4,14 +4,14 @@ Cria a rede onde ficam o Bastion e o cluster. Tudo Always Free (VCN, gateways e 
 
 | Recurso | Nome | Detalhe |
 | :--- | :--- | :--- |
-| VCN | `lab-vcn` | `10.0.0.0/16` |
+| VCN | `lab-vcn-iad` | `10.10.0.0/16` |
 | Internet Gateway | `lab-igw` | entrada/saída da sub-rede pública |
 | NAT Gateway | `lab-natgw` | saída para a internet da sub-rede privada (pacotes, imagens) |
 | Route tables | `lab-public-rt` / `lab-private-rt` | pública → IGW; privada → NAT |
 | Security list | `lab-public-sl` | SSH (22) só de `bastion_allowed_cidr`, ping liberado |
-| Security list | `lab-private-sl` | todo tráfego interno da VCN (`10.0.0.0/16`) |
-| Sub-rede pública | `lab-public-subnet` | `10.0.1.0/24` |
-| Sub-rede privada | `lab-private-subnet` | `10.0.2.0/24`, sem IP público |
+| Security list | `lab-private-sl` | todo tráfego interno da VCN (`10.10.0.0/16`) |
+| Sub-rede pública | `lab-public-subnet` | `10.10.1.0/24` |
+| Sub-rede privada | `lab-private-subnet` | `10.10.2.0/24`, sem IP público |
 
 State próprio no bucket: `network-stack/terraform.tfstate`.
 

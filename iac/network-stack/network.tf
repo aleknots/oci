@@ -1,8 +1,8 @@
 # Virtual Cloud Network (VCN)
 resource "oci_core_vcn" "lab_vcn" {
-  cidr_block     = "10.0.0.0/16"
+  cidr_block     = local.vcn_cidr
   compartment_id = var.compartment_ocid
-  display_name   = "lab-vcn"
+  display_name   = "lab-vcn-${local.region_code}"
   dns_label      = "labvcn"
 
   freeform_tags = local.network_tags
@@ -20,7 +20,7 @@ resource "oci_core_vcn" "lab_vcn" {
 # Internet Gateway (para a Subnet Pública onde fica o Bastion)
 resource "oci_core_internet_gateway" "lab_igw" {
   compartment_id = var.compartment_ocid
-  display_name   = "lab-igw"
+  display_name   = "lab-igw-${local.region_code}"
   vcn_id         = oci_core_vcn.lab_vcn.id
   enabled        = true
 
@@ -35,7 +35,7 @@ resource "oci_core_internet_gateway" "lab_igw" {
 # NAT Gateway (saída para a internet da Subnet Privada)
 resource "oci_core_nat_gateway" "lab_natgw" {
   compartment_id = var.compartment_ocid
-  display_name   = "lab-natgw"
+  display_name   = "lab-natgw-${local.region_code}"
   vcn_id         = oci_core_vcn.lab_vcn.id
 
   freeform_tags = local.network_tags
@@ -54,7 +54,7 @@ resource "oci_core_nat_gateway" "lab_natgw" {
 resource "oci_core_route_table" "public_rt" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.lab_vcn.id
-  display_name   = "lab-public-rt"
+  display_name   = "lab-public-rt-${local.region_code}"
 
   route_rules {
     destination       = "0.0.0.0/0"
@@ -74,7 +74,7 @@ resource "oci_core_route_table" "public_rt" {
 resource "oci_core_route_table" "private_rt" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.lab_vcn.id
-  display_name   = "lab-private-rt"
+  display_name   = "lab-private-rt-${local.region_code}"
 
   route_rules {
     destination       = "0.0.0.0/0"
@@ -98,7 +98,7 @@ resource "oci_core_route_table" "private_rt" {
 resource "oci_core_security_list" "public_sl" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.lab_vcn.id
-  display_name   = "lab-public-sl"
+  display_name   = "lab-public-sl-${local.region_code}"
 
   egress_security_rules {
     destination = "0.0.0.0/0"
@@ -136,7 +136,7 @@ resource "oci_core_security_list" "public_sl" {
 resource "oci_core_security_list" "private_sl" {
   compartment_id = var.compartment_ocid
   vcn_id         = oci_core_vcn.lab_vcn.id
-  display_name   = "lab-private-sl"
+  display_name   = "lab-private-sl-${local.region_code}"
 
   egress_security_rules {
     destination = "0.0.0.0/0"
@@ -144,10 +144,10 @@ resource "oci_core_security_list" "private_sl" {
     stateless   = false
   }
 
-  # Ingress Interno: Comunicação TOTAL entre todas as VMs na VCN (10.0.0.0/16)
+  # Ingress Interno: Comunicação TOTAL entre todas as VMs na VCN (local.vcn_cidr)
   ingress_security_rules {
     protocol  = "all"
-    source    = "10.0.0.0/16"
+    source    = local.vcn_cidr
     stateless = false
   }
 
@@ -165,10 +165,10 @@ resource "oci_core_security_list" "private_sl" {
 
 # Subnet Pública (jump server / Bastion)
 resource "oci_core_subnet" "public_subnet" {
-  cidr_block        = "10.0.1.0/24"
+  cidr_block        = local.public_subnet_cidr
   compartment_id    = var.compartment_ocid
   vcn_id            = oci_core_vcn.lab_vcn.id
-  display_name      = "lab-public-subnet"
+  display_name      = "lab-public-subnet-${local.region_code}"
   dns_label         = "public"
   security_list_ids = [oci_core_security_list.public_sl.id]
   route_table_id    = oci_core_route_table.public_rt.id
@@ -183,10 +183,10 @@ resource "oci_core_subnet" "public_subnet" {
 
 # Subnet Privada (VMs internas: control plane e workers do K8s)
 resource "oci_core_subnet" "private_subnet" {
-  cidr_block                 = "10.0.2.0/24"
+  cidr_block                 = local.private_subnet_cidr
   compartment_id             = var.compartment_ocid
   vcn_id                     = oci_core_vcn.lab_vcn.id
-  display_name               = "lab-private-subnet"
+  display_name               = "lab-private-subnet-${local.region_code}"
   dns_label                  = "private"
   prohibit_public_ip_on_vnic = true # Garante que NENHUMA VM nesta subnet receba IP Público!
   security_list_ids          = [oci_core_security_list.private_sl.id]

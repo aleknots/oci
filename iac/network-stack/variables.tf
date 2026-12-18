@@ -24,6 +24,17 @@ variable "compartment_ocid" {
   description = "OCID do Compartimento na OCI"
 }
 
+variable "vcn_cidr" {
+  type        = string
+  description = "CIDR /16 da VCN. Vazio = automático pela região (iad 10.10.0.0/16, mad 10.20.0.0/16, outras 10.0.0.0/16)"
+  default     = ""
+
+  validation {
+    condition     = var.vcn_cidr == "" || can(regex("^\\d+\\.\\d+\\.0\\.0/16$", var.vcn_cidr))
+    error_message = "vcn_cidr deve ser um /16, por exemplo 10.30.0.0/16."
+  }
+}
+
 variable "region" {
   type        = string
   description = "Região da OCI"

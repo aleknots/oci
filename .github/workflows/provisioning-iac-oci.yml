@@ -62,7 +62,7 @@ on:
         type: string
 
   schedule:
-    # Criar o nó ARM (srv-k8s-01) sem ninguém rodar: tenta a cada 30 minutos (minutos 13 e 43,
+    # Criar o nó ARM (srv-k8s-<região>-01) sem ninguém rodar: tenta a cada 30 minutos (minutos 13 e 43,
     # fora da virada da hora, quando o GitHub mais descarta agendamentos). O GitHub não garante
     # esses disparos, por isso o apply da main-stack também se relança sozinho quando esgota a
     # espera sem capacidade (passo "Relançar apply"): basta um Run workflow para ficar tentando.
@@ -159,7 +159,7 @@ jobs:
       # Nós ARM: AD fixo (1, 2 ou 3) ou 0 = automático. No automático, antes de cada tentativa do apply
       # a pipeline consulta a capacidade ARM de cada AD (iac/scripts/check-arm-capacity.py) e usa um AD livre.
       TF_VAR_k8s_availability_domain: ${{ vars.K8S_AD || '0' }}
-      # Tamanho do srv-k8s-01. Pedir menos (1 OCPU / 6 GB) costuma passar antes quando falta capacidade ARM;
+      # Tamanho do srv-k8s-<região>-01. Pedir menos (1 OCPU / 6 GB) costuma passar antes quando falta capacidade ARM;
       # depois de criado, voltar para 2 / 12 redimensiona a VM no lugar (ela reinicia).
       TF_VAR_master_ocpus: ${{ vars.MASTER_OCPUS || '2' }}
       TF_VAR_master_memory_in_gbs: ${{ vars.MASTER_MEMORY || '12' }}
@@ -345,13 +345,13 @@ jobs:
           state=$(terraform state list -no-color 2>/dev/null || true)
           if grep -qx 'oci_core_instance.srv_k8s_01' <<< "$state"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::srv-k8s-01 já existe: nada a fazer. Remova o bloco schedule do workflow."
+            echo "::notice::Nó ARM ($ACCOUNT) já existe: nada a fazer. Remova o bloco schedule do workflow."
           elif ! grep -qx 'oci_core_instance.srv_bst_01' <<< "$state"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::A main-stack não está criada (sem Bastion no state): o agendamento só completa um ambiente já criado."
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Bastion criado e srv-k8s-01 pendente: tentando criar o nó ARM."
+            echo "Bastion criado e nó ARM pendente: tentando criar o nó ARM."
           fi
 
       # ---------------- comandos comuns ----------------
@@ -386,7 +386,7 @@ jobs:
           if [ "$TARGET" = "iac/main-stack" ] && [ "$TF_VAR_k8s_availability_domain" = "0" ]; then auto_ad=true; fi
           # Nó ARM já criado: não há o que esperar (o AD de uma VM existente não muda), apply direto.
           if [ "$auto_ad" = "true" ] && terraform state list 2>/dev/null | grep -qx 'oci_core_instance.srv_k8s_01'; then
-            echo "srv-k8s-01 já existe no state: apply sem consultar a capacidade ARM."
+            echo "Nó ARM já existe no state: apply sem consultar a capacidade ARM."
             auto_ad=false
           fi
           # Esgotou consultas ou tempo? Marca para o passo "Relançar apply" disparar outra execução.

@@ -57,7 +57,6 @@ locals {
   total_boot_gbs    = (2 + var.worker_count) * tonumber(var.boot_volume_size_in_gbs)
 
   ssh_public_key = trimspace(file(var.ssh_public_key_path))
-  master_ip      = "10.0.2.11"
 
   # Token do kubeadm (formato exigido: 6 + 16 caracteres [a-z0-9]).
   # Derivado da chave da API (secreta) + OCID da VCN: estável entre execuções e sem provider extra.
@@ -87,12 +86,12 @@ data "oci_core_images" "srv_k8s_image" {
 }
 
 # ------------------------------------------------------------------------------
-# 1. BASTION HOST (srv-bst-01: AMD x86_64 VM.Standard.E2.1.Micro, sub-rede pública)
+# 1. BASTION HOST (srv-bst-<região>-01: AMD x86_64 VM.Standard.E2.1.Micro, sub-rede pública)
 # ------------------------------------------------------------------------------
 resource "oci_core_instance" "srv_bst_01" {
   availability_domain = local.bastion_ad
   compartment_id      = var.compartment_ocid
-  display_name        = "srv-bst-01"
+  display_name        = local.bastion_name
   shape               = var.bastion_shape
 
   freeform_tags = merge(local.compute_tags, { Role = "bastion" })
@@ -101,9 +100,9 @@ resource "oci_core_instance" "srv_bst_01" {
   create_vnic_details {
     subnet_id        = local.public_subnet_id
     assign_public_ip = true
-    display_name     = "vnic-srv-bst-01"
-    hostname_label   = "srv-bst-01"
-    private_ip       = "10.0.1.5"
+    display_name     = "vnic-${local.bastion_name}"
+    hostname_label   = local.bastion_name
+    private_ip       = local.bastion_ip
     freeform_tags    = merge(local.network_tags, { Role = "bastion" })
   }
 
@@ -134,13 +133,13 @@ resource "oci_core_instance" "srv_bst_01" {
 }
 
 # ------------------------------------------------------------------------------
-# 2. srv-k8s-01 (ARM64, padrão 2 OCPUs / 12 GB, sub-rede privada)
+# 2. srv-k8s-<região>-01 (ARM64, padrão 2 OCPUs / 12 GB, sub-rede privada)
 #    kind: roda o cluster inteiro em containers | kubeadm: control plane
 # ------------------------------------------------------------------------------
 resource "oci_core_instance" "srv_k8s_01" {
   availability_domain = local.k8s_ad
   compartment_id      = var.compartment_ocid
-  display_name        = "srv-k8s-01"
+  display_name        = local.master_name
   shape               = var.instance_shape
 
   freeform_tags = merge(local.compute_tags, { Role = "k8s-control-plane" })
@@ -154,8 +153,8 @@ resource "oci_core_instance" "srv_k8s_01" {
   create_vnic_details {
     subnet_id        = local.private_subnet_id
     assign_public_ip = false # 100% privado
-    display_name     = "vnic-srv-k8s-01"
-    hostname_label   = "srv-k8s-01"
+    display_name     = "vnic-${local.master_name}"
+    hostname_label   = local.master_name
     private_ip       = local.master_ip
     freeform_tags    = merge(local.network_tags, { Role = "k8s-control-plane" })
   }
@@ -200,7 +199,7 @@ resource "oci_core_instance" "srv_k8s_01" {
     }
     precondition {
       condition     = var.cluster_mode == "kubeadm" || var.worker_count == 0
-      error_message = "No modo kind os workers são containers dentro de srv-k8s-01 (kind_worker_count); deixe worker_count = 0 ou use cluster_mode = \"kubeadm\"."
+      error_message = "No modo kind os workers são containers dentro de ${local.master_name} (kind_worker_count); deixe worker_count = 0 ou use cluster_mode = \"kubeadm\"."
     }
     precondition {
       condition     = !var.enforce_always_free || local.total_boot_gbs <= 200
@@ -214,13 +213,13 @@ resource "oci_core_instance" "srv_k8s_01" {
 }
 
 # ------------------------------------------------------------------------------
-# 3. WORKERS EM VMs (só modo kubeadm; srv-k8s-02...: ARM64, sub-rede privada)
+# 3. WORKERS EM VMs (só modo kubeadm; srv-k8s-<região>-02...: ARM64, sub-rede privada)
 # ------------------------------------------------------------------------------
 resource "oci_core_instance" "srv_k8s_worker" {
   count               = var.worker_count
   availability_domain = local.k8s_ad
   compartment_id      = var.compartment_ocid
-  display_name        = "srv-k8s-0${count.index + 2}"
+  display_name        = format("srv-k8s-%s-%02d", local.region_code, count.index + 2)
   shape               = var.instance_shape
 
   freeform_tags = merge(local.compute_tags, { Role = "k8s-worker" })
@@ -234,9 +233,9 @@ resource "oci_core_instance" "srv_k8s_worker" {
   create_vnic_details {
     subnet_id        = local.private_subnet_id
     assign_public_ip = false # 100% privado
-    display_name     = "vnic-srv-k8s-0${count.index + 2}"
-    hostname_label   = "srv-k8s-0${count.index + 2}"
-    private_ip       = "10.0.2.1${count.index + 2}"
+    display_name     = format("vnic-srv-k8s-%s-%02d", local.region_code, count.index + 2)
+    hostname_label   = format("srv-k8s-%s-%02d", local.region_code, count.index + 2)
+    private_ip       = try(cidrhost(data.terraform_remote_state.network.outputs.private_subnet_cidr, 12 + count.index), null)
     freeform_tags    = merge(local.network_tags, { Role = "k8s-worker" })
   }
 

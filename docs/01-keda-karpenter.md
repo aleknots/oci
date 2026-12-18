@@ -1,6 +1,6 @@
 # Autoscaling no lab: KEDA (pods) e Karpenter simulado com KWOK (nós)
 
-Pré-requisito: cluster kind do [guia do zero](00-do-zero.md) rodando (`kubectl get nodes` mostra `lab-control-plane`, `lab-worker` e `lab-worker2`). Todos os comandos abaixo rodam **dentro de `srv-k8s-01`** (`ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11`), onde já estão `kubectl`, `helm`, `docker` e `kind`.
+Pré-requisito: cluster kind do [guia do zero](00-do-zero.md) rodando (`kubectl get nodes` mostra `lab-control-plane`, `lab-worker` e `lab-worker2`). Todos os comandos abaixo rodam **dentro de `srv-k8s-iad-01`** (`ssh -J opc@<IP_DO_BASTION> opc@10.10.2.11`), onde já estão `kubectl`, `helm`, `docker` e `kind`.
 
 | Ferramenta | Escala | Neste lab |
 | :--- | :--- | :--- |

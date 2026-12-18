@@ -2,7 +2,7 @@
 # Renomear ou remover um output aqui quebra a main-stack.
 
 output "vcn_id" {
-  description = "OCID da VCN lab-vcn"
+  description = "OCID da VCN lab-vcn-<região>"
   value       = oci_core_vcn.lab_vcn.id
 }
 

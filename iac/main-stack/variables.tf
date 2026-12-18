@@ -75,7 +75,7 @@ variable "os_version" {
 # Kubernetes instalado automaticamente via cloud-init
 variable "cluster_mode" {
   type        = string
-  description = "kind = 1 VM com Docker e um cluster kind (1 control plane + kind_worker_count workers em containers); kubeadm = um nó Kubernetes por VM (srv-k8s-01 + worker_count VMs)."
+  description = "kind = 1 VM com Docker e um cluster kind (1 control plane + kind_worker_count workers em containers); kubeadm = um nó Kubernetes por VM (srv-k8s-<região>-01 + worker_count VMs)."
   default     = "kind"
 
   validation {
@@ -151,7 +151,7 @@ variable "bastion_shape" {
 # ------------------------------------------------------------------------------
 # Cluster Kubernetes (ARM Ampere A1)
 # Limite ATUAL do Always Free para Ampere A1: 2 OCPUs e 12 GB no total, em até 2 instâncias
-# (1.500 OCPU-horas e 9.000 GB-horas por mês). Padrão: 1 VM com tudo, srv-k8s-01 2 OCPUs / 12 GB.
+# (1.500 OCPU-horas e 9.000 GB-horas por mês). Padrão: 1 VM com tudo, srv-k8s-<região>-01 2 OCPUs / 12 GB.
 # Modo kubeadm com 2 VMs: master 1/6 + worker_count = 1 com 1/6.
 # Fonte: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
 # ------------------------------------------------------------------------------
@@ -163,13 +163,13 @@ variable "instance_shape" {
 
 variable "master_ocpus" {
   type        = number
-  description = "OCPUs da VM srv-k8s-01 (no modo kind, roda o cluster inteiro)"
+  description = "OCPUs da VM srv-k8s-<região>-01 (no modo kind, roda o cluster inteiro)"
   default     = 2
 }
 
 variable "master_memory_in_gbs" {
   type        = number
-  description = "Memória RAM em GB da VM srv-k8s-01"
+  description = "Memória RAM em GB da VM srv-k8s-<região>-01"
   default     = 12
 }
 
@@ -180,7 +180,7 @@ variable "worker_count" {
 
   validation {
     condition     = var.worker_count >= 0 && var.worker_count <= 8
-    error_message = "worker_count deve estar entre 0 e 8 (os IPs privados vão de 10.0.2.12 a 10.0.2.19)."
+    error_message = "worker_count deve estar entre 0 e 8 (os workers usam os IPs .12 a .19 da sub-rede privada)."
   }
 }
 

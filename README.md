@@ -23,10 +23,10 @@ flowchart LR
     NS -. state + lock .-> RB
     MS -. state + lock .-> RB
     BS -. state + lock .-> RB
-    NS --> VCN[VCN lab-vcn 10.0.0.0/16]
+    NS --> VCN[VCN lab-vcn-iad 10.10.0.0/16]
     MS -->|VMs| VCN
-    VCN --> PUB[Sub-rede pública<br/>srv-bst-01 Bastion]
-    VCN --> PRIV[Sub-rede privada<br/>srv-k8s-01: kind<br/>1 master + 2 workers]
+    VCN --> PUB[Sub-rede pública<br/>srv-bst-iad-01 Bastion]
+    VCN --> PRIV[Sub-rede privada<br/>srv-k8s-iad-01: kind<br/>1 master + 2 workers]
     PRIV -->|saída| NAT[NAT Gateway]
     YOU[Você] -->|SSH| PUB
     PUB -->|ProxyJump| PRIV
@@ -34,12 +34,14 @@ flowchart LR
 
 | VM | Função | Shape | Recursos | IP |
 | :--- | :--- | :--- | :--- | :--- |
-| `srv-bst-01` | Bastion (única porta aberta: SSH) | `VM.Standard.E2.1.Micro` | 1/8 OCPU, 1 GB | público + `10.0.1.5` |
-| `srv-k8s-01` | Cluster kind: `lab-control-plane` + `lab-worker` + `lab-worker2` (containers) | `VM.Standard.A1.Flex` (ARM) | 2 OCPUs, 12 GB | `10.0.2.11` |
+| `srv-bst-iad-01` | Bastion (única porta aberta: SSH) | `VM.Standard.E2.1.Micro` | 1/8 OCPU, 1 GB | público + `10.10.1.5` |
+| `srv-k8s-iad-01` | Cluster kind: `lab-control-plane` + `lab-worker` + `lab-worker2` (containers) | `VM.Standard.A1.Flex` (ARM) | 2 OCPUs, 12 GB | `10.10.2.11` |
+
+Os nomes levam o código da região e cada conta tem a sua faixa de IP: Ashburn (`iad`) usa `10.10.0.0/16` e Madrid (`mad`), `srv-bst-mad-01` / `srv-k8s-mad-01` em `10.20.0.0/16` (Bastion `10.20.1.5`, API `10.20.2.11`). O IP público do Bastion é definido pela OCI. Tabela completa: [docs/00-do-zero.md](docs/00-do-zero.md#o-que-será-criado-e-quanto-custa).
 
 - **Kubernetes instalado automaticamente** por cloud-init: Docker + [kind](https://kind.sigs.k8s.io/) com master e workers numa VM só (ou, com `cluster_mode = "kubeadm"`, um nó por VM).
 - **Autoscaling para estudar**: KEDA (pods) e Karpenter simulado com KWOK (nós): [docs/01-keda-karpenter.md](docs/01-keda-karpenter.md).
-- **API em `10.0.2.11:6443`**, alcançada pelo Bastion (`ssh -L 6443:10.0.2.11:6443`). Os deploys do repo [aleknots/kubernetes](https://github.com/aleknots/kubernetes) (docker-mailserver, backstage, sre-portfolio) usam esse túnel; as imagens precisam ser `linux/arm64`.
+- **API em `10.10.2.11:6443`**, alcançada pelo Bastion (`ssh -L 6443:10.10.2.11:6443`). Os deploys do repo [aleknots/kubernetes](https://github.com/aleknots/kubernetes) (docker-mailserver, backstage, sre-portfolio) usam esse túnel; as imagens precisam ser `linux/arm64`.
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
 - **Budget de US$ 5** (opcional, `budget-stack`): alerta por e-mail se a conta começar a gerar custo.
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).

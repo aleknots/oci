@@ -59,4 +59,4 @@ Sempre na ordem inversa da criação:
 | Apagar o budget | Run workflow → `iac/budget-stack`, marque **destroy** e digite `iac/budget-stack` (independe das outras) |
 | Apagar também o bucket do state | depois de todas as outras stacks (a `budget-stack` também guarda o state no bucket), pelo console: [remote-backend-stack/README.md](remote-backend-stack/README.md#apagar-o-bucket-só-no-fim-de-tudo) |
 
-O `scripts/destroy-all.sh` é só para emergência (state perdido ou corrompido, recursos órfãos): ele roda fora da pipeline e só toca em `srv-bst-01`, `srv-k8s-NN`, `lab-vcn`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state.
+O `scripts/destroy-all.sh` é só para emergência (state perdido ou corrompido, recursos órfãos): ele roda fora da pipeline e só toca em `srv-bst-iad-01`, `srv-k8s-NN`, `lab-vcn-iad`, agendamentos `sched-*-vms-*`, a política `resource-scheduler-k8s-policy` e, se pedido, o bucket do state.

@@ -19,16 +19,25 @@ Tempo estimado: 40 minutos na primeira vez.
 ## O que será criado (e quanto custa)
 
 ```text
-Internet ──► srv-bst-01 (Bastion, IP público, SSH)
+Internet ──► srv-bst-iad-01 (Bastion, IP público, SSH)
                  │ ProxyJump
                  ▼
-        ┌── sub-rede privada 10.0.2.0/24 (sem IP público) ──┐
-        │ srv-k8s-01  2 OCPUs ARM / 12 GB, Docker + kind    │
-        │   ├─ lab-control-plane   (master, container)      │
-        │   ├─ lab-worker          (worker, container)      │
-        │   └─ lab-worker2         (worker, container)      │
-        └──────────────── saída via NAT Gateway ────────────┘
+        ┌─── sub-rede privada 10.10.2.0/24 (sem IP público) ───┐
+        │ srv-k8s-iad-01  2 OCPUs ARM / 12 GB, Docker + kind   │
+        │   ├─ lab-control-plane   (master, container)         │
+        │   ├─ lab-worker          (worker, container)         │
+        │   └─ lab-worker2         (worker, container)         │
+        └────────────────── saída via NAT Gateway ─────────────┘
 ```
+
+Nomes e IPs mudam por conta (região): o código de 3 letras da região entra no nome de cada recurso, e cada conta tem a sua faixa de IP. Os exemplos deste guia são de Ashburn.
+
+| Conta (environment) | Região | VMs | VCN | Bastion | `srv-k8s` (API do Kubernetes) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ashburn` | `us-ashburn-1` | `srv-bst-iad-01`, `srv-k8s-iad-01` | `lab-vcn-iad`, `10.10.0.0/16` | `10.10.1.5` | `10.10.2.11` |
+| `madrid` | `eu-madrid-3` | `srv-bst-mad-01`, `srv-k8s-mad-01` | `lab-vcn-mad`, `10.20.0.0/16` | `10.20.1.5` | `10.20.2.11` |
+
+O IP **público** do Bastion é escolhido pela OCI na criação e não dá para definir: veja no output `bastion_public_ip` da execução.
 
 | Recurso | Limite Always Free | Uso |
 | :--- | :--- | :--- |
@@ -315,8 +324,8 @@ Opcional, aba **Variables** (não são segredo):
 | `BASTION_ALLOWED_CIDR` | `200.100.50.25/32` | só o seu IP pode fazer SSH no Bastion (descubra o seu IP em <https://ifconfig.me>) |
 | `TF_STATE_BUCKET` | `meu-tfstate` | nome do bucket do state (padrão `iac-tfstate-bucket`) |
 | `K8S_AD` | `2` | AD dos nós ARM: `1`, `2` ou `3`. Sem ela, é automático: antes de cada tentativa do `apply`, a pipeline consulta qual AD tem máquina ARM livre e usa esse (veja `Out of host capacity` em Problemas comuns) |
-| `MASTER_OCPUS` | `1` | OCPUs do `srv-k8s-01` (padrão `2`). Pedir uma VM menor costuma passar antes quando falta capacidade ARM (veja `Out of host capacity` em Problemas comuns) |
-| `MASTER_MEMORY` | `6` | memória do `srv-k8s-01` em GB (padrão `12`). Use junto com `MASTER_OCPUS`, na proporção de 6 GB por OCPU |
+| `MASTER_OCPUS` | `1` | OCPUs do `srv-k8s-iad-01` (padrão `2`). Pedir uma VM menor costuma passar antes quando falta capacidade ARM (veja `Out of host capacity` em Problemas comuns) |
+| `MASTER_MEMORY` | `6` | memória do `srv-k8s-iad-01` em GB (padrão `12`). Use junto com `MASTER_OCPUS`, na proporção de 6 GB por OCPU |
 | `APPLY_MAX_ATTEMPTS` | `30` | consultas/tentativas do `apply` quando falta capacidade ARM (padrão `330`, até ~5h30 de espera). Normalmente não precisa criar: só para esperar **menos** |
 | `APPLY_RETRY_WAIT` | `90` | segundos entre as consultas (padrão `60`). Não use menos de `30`: a OCI pode recusar com `429 TooManyRequests`. Qualquer que seja a combinação, a espera para em 5h30 (o job tem limite de 6 horas) e o `apply` se relança |
 | `ARM_CAPACITY_GATE` | `true` | só roda o `apply` da `main-stack` quando o relatório de capacidade aponta um AD livre (padrão `false`: tenta criar a cada consulta, girando entre os ADs, porque o relatório costuma errar para menos) |
@@ -359,7 +368,7 @@ Ao final da linha 5, abra a execução: o **Summary** mostra os outputs (IP do B
 
 Depois disso, todo `git push` que altere `iac/**` roda só o **plan** da network-stack e da main-stack, em cada conta listada na variable `OCI_ACCOUNTS` (nunca cria nada sozinho).
 
-**Se não houver nó ARM livre na linha 5**, você não precisa fazer nada: cada execução do `apply` da `main-stack` espera **até ~5h30** por uma vaga, consultando a cada minuto, tentando criar a VM em cada uma (com vaga, termina em minutos). O relatório de capacidade só escolhe o AD: mesmo quando ele diz que não há vaga, a pipeline tenta, porque ele costuma errar para menos. Se a espera acabar sem vaga, a execução falha e o passo **Relançar apply** dispara sozinho um novo `apply` da `main-stack`, que entra na fila e continua tentando, até o nó ser criado. Para parar a sequência, cancele a execução em andamento (**Cancel workflow**) ou crie a variable `APPLY_RELAUNCH` = `false`. O relançamento continua na mesma conta. Além disso, há um **agendamento a cada 30 minutos** (evento `schedule` em **Actions**) que faz o mesmo sem você rodar nada, em cada conta de `OCI_ACCOUNTS`, em paralelo; o GitHub não garante esses disparos (pode atrasar ou pular), então ele é só reserva. Enquanto um `apply` espera, os disparos agendados ficam na fila e o GitHub cancela os repetidos (aparecem como *cancelled* na lista, é normal). O agendamento só age quando o Bastion já existe e a `srv-k8s-01` ainda não: depois que o nó é criado, ou se você destruir a `main-stack`, as execuções agendadas terminam em segundos sem mexer em nada (o passo **[schedule] Nó ARM pendente?** diz o motivo). Quando o nó existir, apague o bloco `schedule:` de `.github/workflows/provisioning-iac-oci.yml`. O GitHub desliga agendamentos de repositórios sem atividade há 60 dias e pode atrasar disparos em horários de pico.
+**Se não houver nó ARM livre na linha 5**, você não precisa fazer nada: cada execução do `apply` da `main-stack` espera **até ~5h30** por uma vaga, consultando a cada minuto, tentando criar a VM em cada uma (com vaga, termina em minutos). O relatório de capacidade só escolhe o AD: mesmo quando ele diz que não há vaga, a pipeline tenta, porque ele costuma errar para menos. Se a espera acabar sem vaga, a execução falha e o passo **Relançar apply** dispara sozinho um novo `apply` da `main-stack`, que entra na fila e continua tentando, até o nó ser criado. Para parar a sequência, cancele a execução em andamento (**Cancel workflow**) ou crie a variable `APPLY_RELAUNCH` = `false`. O relançamento continua na mesma conta. Além disso, há um **agendamento a cada 30 minutos** (evento `schedule` em **Actions**) que faz o mesmo sem você rodar nada, em cada conta de `OCI_ACCOUNTS`, em paralelo; o GitHub não garante esses disparos (pode atrasar ou pular), então ele é só reserva. Enquanto um `apply` espera, os disparos agendados ficam na fila e o GitHub cancela os repetidos (aparecem como *cancelled* na lista, é normal). O agendamento só age quando o Bastion já existe e a `srv-k8s-iad-01` ainda não: depois que o nó é criado, ou se você destruir a `main-stack`, as execuções agendadas terminam em segundos sem mexer em nada (o passo **[schedule] Nó ARM pendente?** diz o motivo). Quando o nó existir, apague o bloco `schedule:` de `.github/workflows/provisioning-iac-oci.yml`. O GitHub desliga agendamentos de repositórios sem atividade há 60 dias e pode atrasar disparos em horários de pico.
 
 ### 6.1 Budget de custo (US$ 5)
 
@@ -399,7 +408,7 @@ State próprio no bucket: `budget-stack/terraform.tfstate`. Detalhes técnicos: 
 
 ## Passo 7: Entrar no cluster
 
-O cluster é criado **sozinho** na VM `srv-k8s-01` logo após o passo 6 (Docker + kind + kubectl + helm). Leva cerca de **10 minutos**.
+O cluster é criado **sozinho** na VM `srv-k8s-iad-01` logo após o passo 6 (Docker + kind + kubectl + helm). Leva cerca de **10 minutos**.
 
 ### 7.1 Acompanhar e testar
 
@@ -410,7 +419,7 @@ Use o comando do output `kubernetes_status_command` (troque pelo IP do seu Basti
 eval "$(ssh-agent -s)" && ssh-add ~/.ssh/oci_lab
 
 # log da instalação + nós do cluster
-ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'sudo tail -n 20 /var/log/k8s-bootstrap.log; kubectl get nodes -o wide'
+ssh -J opc@<IP_DO_BASTION> opc@10.10.2.11 'sudo tail -n 20 /var/log/k8s-bootstrap.log; kubectl get nodes -o wide'
 ```
 
 Pronto quando os três nós aparecem `Ready`:
@@ -422,7 +431,7 @@ lab-worker          Ready    <none>          5m    v1.3x.x
 lab-worker2         Ready    <none>          5m    v1.3x.x
 ```
 
-Cada "nó" é um container Docker dentro de `srv-k8s-01` (`docker ps` mostra os três). Os workers têm o label `node-group=apps`.
+Cada "nó" é um container Docker dentro de `srv-k8s-iad-01` (`docker ps` mostra os três). Os workers têm o label `node-group=apps`.
 
 > **Windows (PowerShell):** o `ssh-agent` é um serviço. Rode uma vez como administrador `Get-Service ssh-agent | Set-Service -StartupType Automatic; Start-Service ssh-agent`, depois `ssh-add $HOME\.ssh\oci_lab`.
 
@@ -431,7 +440,7 @@ Cada "nó" é um container Docker dentro de `srv-k8s-01` (`docker ps` mostra os 
 ### 7.2 Usar o kubectl direto na VM
 
 ```bash
-ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11
+ssh -J opc@<IP_DO_BASTION> opc@10.10.2.11
 kubectl get nodes --show-labels
 kubectl create deployment hello --image=nginx --replicas=2
 kubectl get pods -o wide
@@ -439,15 +448,15 @@ kubectl get pods -o wide
 
 ### 7.3 Usar o kubectl (ou Freelens) no seu computador
 
-A API do kind é publicada no IP privado da VM (`10.0.2.11:6443`). O túnel pelo Bastion leva essa porta até o seu computador:
+A API do kind é publicada no IP privado da VM (`10.10.2.11:6443`). O túnel pelo Bastion leva essa porta até o seu computador:
 
 ```bash
 # 1. copie o kubeconfig e aponte para o túnel local
-ssh -J opc@<IP_DO_BASTION> opc@10.0.2.11 'cat ~/.kube/config' > ~/.kube/oci-lab.yaml
-sed -i 's#https://10.0.2.11:6443#https://127.0.0.1:6443#' ~/.kube/oci-lab.yaml   # no PowerShell: abra o arquivo e troque o endereço à mão
+ssh -J opc@<IP_DO_BASTION> opc@10.10.2.11 'cat ~/.kube/config' > ~/.kube/oci-lab.yaml
+sed -i 's#https://10.10.2.11:6443#https://127.0.0.1:6443#' ~/.kube/oci-lab.yaml   # no PowerShell: abra o arquivo e troque o endereço à mão
 
 # 2. abra o túnel em um terminal e deixe aberto (output kubectl_tunnel_command)
-ssh -N -L 6443:10.0.2.11:6443 opc@<IP_DO_BASTION>
+ssh -N -L 6443:10.10.2.11:6443 opc@<IP_DO_BASTION>
 
 # 3. em outro terminal
 KUBECONFIG=~/.kube/oci-lab.yaml kubectl get nodes
