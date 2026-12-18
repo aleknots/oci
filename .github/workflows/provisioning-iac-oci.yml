@@ -4,7 +4,7 @@ name: Terraform OCI (Plan, Apply, Destroy)
 #   1) iac/remote-backend-stack + apply  (cria o bucket do state)
 #   2) iac/network-stack        + plan / apply  (VCN, gateways, rotas, security lists, sub-redes)
 #   3) iac/main-stack           + plan / apply  (Bastion, nós K8s, agendamentos; lê a rede da network-stack)
-#   Opcional, a qualquer momento depois do 1: iac/budget-stack + plan / apply (budget de US$ 5 com alertas por e-mail)
+#   Opcional, a qualquer momento depois do 1: iac/budget-stack + plan / apply (budget de R$ 20 com alertas por e-mail)
 # Destroy na ordem inversa: main-stack, depois network-stack.
 # Em push/PR que altere iac/**, roda apenas o PLAN da network-stack e da main-stack.
 # Contas OCI: cada conta é um GitHub Environment (Settings > Environments) com os próprios secrets
@@ -176,8 +176,8 @@ jobs:
       ARM_CAPACITY_GATE: ${{ vars.ARM_CAPACITY_GATE || 'false' }}
       # Ao esgotar a espera sem capacidade, a main-stack dispara um novo apply (variable APPLY_RELAUNCH = false desliga).
       APPLY_RELAUNCH: ${{ vars.APPLY_RELAUNCH || 'true' }}
-      # budget-stack: valor mensal em USD (variable opcional) e e-mail dos alertas (secret; não vai para o repositório)
-      TF_VAR_budget_amount: ${{ vars.BUDGET_AMOUNT || '5' }}
+      # budget-stack: valor mensal na moeda de faturamento da conta (variable opcional) e e-mail dos alertas (secret; não vai para o repositório)
+      TF_VAR_budget_amount: ${{ vars.BUDGET_AMOUNT || '20' }}
       TF_VAR_alert_email: ${{ secrets.BUDGET_ALERT_EMAIL }}
       # Tags padrão (variables opcionais do repositório; sem elas, valem os padrões abaixo)
       TF_VAR_project: ${{ vars.TAG_PROJECT || 'k8s-lab' }}

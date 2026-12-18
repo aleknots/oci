@@ -4,6 +4,6 @@ output "budget_id" {
 }
 
 output "budget_amount" {
-  description = "Valor mensal do budget (USD)"
+  description = "Valor mensal do budget (na moeda de faturamento da conta)"
   value       = oci_budget_budget.lab_budget.amount
 }

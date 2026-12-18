@@ -30,8 +30,8 @@ variable "region" {
 # ------------------------------------------------------------------------------
 variable "budget_amount" {
   type        = number
-  description = "Valor mensal do budget em USD"
-  default     = 5
+  description = "Valor mensal do budget, na moeda de faturamento da conta (BRL numa conta do Brasil)"
+  default     = 20
 
   validation {
     condition     = var.budget_amount > 0

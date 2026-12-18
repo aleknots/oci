@@ -19,7 +19,7 @@ flowchart LR
     GH[GitHub Actions] -->|1. apply| RB[(Bucket do state<br/>remote-backend-stack)]
     GH -->|2. apply| NS[network-stack]
     GH -->|3. plan / apply| MS[main-stack]
-    GH -.->|opcional| BS[budget-stack<br/>budget US$ 5]
+    GH -.->|opcional| BS[budget-stack<br/>budget R$ 20]
     NS -. state + lock .-> RB
     MS -. state + lock .-> RB
     BS -. state + lock .-> RB
@@ -43,7 +43,7 @@ Os nomes levam o código da região e cada conta tem a sua faixa de IP: Ashburn 
 - **Autoscaling para estudar**: KEDA (pods) e Karpenter simulado com KWOK (nós): [docs/01-keda-karpenter.md](docs/01-keda-karpenter.md).
 - **API em `10.10.2.11:6443`**, alcançada pelo Bastion (`ssh -L 6443:10.10.2.11:6443`). Os deploys do repo [aleknots/kubernetes](https://github.com/aleknots/kubernetes) (docker-mailserver, backstage, sre-portfolio) usam esse túnel; as imagens precisam ser `linux/arm64`.
 - **Trava de custo**: o plan falha se a configuração passar do Always Free (2 OCPUs / 12 GB ARM, 200 GB de disco).
-- **Budget de US$ 5** (opcional, `budget-stack`): alerta por e-mail se a conta começar a gerar custo.
+- **Budget de R$ 20** (opcional, `budget-stack`): alerta por e-mail se a conta começar a gerar custo.
 - **Resource Scheduler**: liga 08:30 e desliga 18:30 (`America/Sao_Paulo`).
 - **AD escolhido sozinho**: a cada minuto a pipeline consulta a capacidade ARM e tenta criar o nó (no AD livre, ou girando entre os ADs, já que o relatório de capacidade costuma errar para menos); se a espera acabar, ela se relança sozinha até conseguir. Para pedir uma VM menor enquanto falta capacidade, use as variables `MASTER_OCPUS` e `MASTER_MEMORY` (ex.: 1 OCPU / 6 GB).
 - **State no Object Storage** com versionamento e lock (backend nativo `oci` do Terraform).
@@ -63,7 +63,7 @@ Os nomes levam o código da região e cada conta tem a sua faixa de IP: Ashburn 
     ├── network-stack/               # Stack 2: VCN, gateways, rotas, security lists, sub-redes
     ├── main-stack/                  # Stack 3: VMs, Kubernetes, agendamentos (usa a rede da stack 2)
     │   └── templates/k8s-node.sh.tftpl   # bootstrap do Kubernetes (cloud-init)
-    ├── budget-stack/                # Stack 4 (opcional): budget de US$ 5 com alertas por e-mail
+    ├── budget-stack/                # Stack 4 (opcional): budget de R$ 20 com alertas por e-mail
     └── scripts/
         ├── check-arm-capacity.py    # pipeline: consulta a capacidade ARM de cada AD antes do apply
         └── destroy-all.sh           # limpeza de emergência (só recursos deste projeto)
@@ -117,7 +117,7 @@ Variables por conta (ex.: `MASTER_OCPUS`, `K8S_AD`, `BASTION_ALLOWED_CIDR`) tamb
 1. `iac/remote-backend-stack` + `apply` (bucket do state)
 2. `iac/network-stack` + `plan`, depois `apply` (rede)
 3. `iac/main-stack` + `plan`, depois `apply` (VMs e Kubernetes)
-4. Opcional: `iac/budget-stack` + `plan`, depois `apply` (budget de US$ 5 com alertas por e-mail; [passo 6.1](docs/00-do-zero.md#61-budget-de-custo-us-5))
+4. Opcional: `iac/budget-stack` + `plan`, depois `apply` (budget de R$ 20 com alertas por e-mail; [passo 6.1](docs/00-do-zero.md#61-budget-de-custo-r-20))
 
 Antes de criar o nó ARM, a pipeline consulta em qual AD há máquina livre e usa esse AD (tabela **Capacidade ARM** no Summary da execução). Essa consulta precisa da linha `manage compute-capacity-reports` na política IAM ([passo 3.3](docs/00-do-zero.md#33-política-terraformiacpolicy)). Se não houver vaga, o `apply` passa até ~5h30 tentando criar a cada minuto, girando entre os ADs, e, se acabar sem vaga, dispara sozinho um novo `apply` que continua tentando; um agendamento a cada 30 minutos também tenta enquanto o Bastion existir e o nó não ([passo 6](docs/00-do-zero.md#passo-6-rodar-a-pipeline)).
 
