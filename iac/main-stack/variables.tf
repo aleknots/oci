@@ -141,6 +141,15 @@ variable "pod_network_cidr" {
   default     = "10.244.0.0/16"
 }
 
+# Nó único público: sem Bastion separado. O srv-k8s-<região>-01 vai para a sub-rede pública,
+# com IP público (SSH só de bastion_allowed_cidr), e faz também o papel de Bastion.
+# Útil em regiões sem E2.1.Micro (ex.: eu-madrid-3), para o nó ficar com o A1 inteiro (2 OCPUs / 12 GB).
+variable "single_public_node" {
+  type        = bool
+  description = "true: não cria o Bastion; o srv-k8s-<região>-01 fica na sub-rede pública com IP público e serve de Bastion"
+  default     = false
+}
+
 # Bastion Host. Padrão: AMD Micro Always Free (E2.1.Micro). Regiões novas, como eu-madrid-3,
 # não têm o E2.1.Micro: use VM.Standard.A1.Flex (1 OCPU / 6 GB), que conta no limite A1 do Always Free.
 variable "bastion_shape" {

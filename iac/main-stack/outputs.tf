@@ -1,11 +1,17 @@
+# Ponto de entrada SSH: o Bastion ou, com single_public_node, o próprio srv-k8s-<região>-01
+locals {
+  ssh_entry_ip  = try(oci_core_instance.srv_bst_01[0].public_ip, oci_core_instance.srv_k8s_01.public_ip)
+  ssh_to_master = var.single_public_node ? "ssh opc@${local.ssh_entry_ip}" : "ssh -J opc@${local.ssh_entry_ip} opc@${local.master_ip}"
+}
+
 output "bastion_public_ip" {
-  description = "Public IP address of the Bastion Host (srv-bst-<região>-01)"
-  value       = oci_core_instance.srv_bst_01.public_ip
+  description = "IP público de entrada SSH: o Bastion (srv-bst-<região>-01) ou, no nó único público, o srv-k8s-<região>-01"
+  value       = local.ssh_entry_ip
 }
 
 output "bastion_ssh" {
-  description = "SSH connection command for the Bastion Host (srv-bst-<região>-01)"
-  value       = "ssh opc@${oci_core_instance.srv_bst_01.public_ip}"
+  description = "Comando SSH para o ponto de entrada (Bastion ou nó único público)"
+  value       = "ssh opc@${local.ssh_entry_ip}"
 }
 
 output "master_private_ip" {
@@ -20,14 +26,14 @@ output "worker_private_ips" {
 
 output "ssh_master_via_bastion" {
   description = "SSH ProxyJump connection command for the Private Master Node (srv-k8s-<região>-01)"
-  value       = "ssh -J opc@${oci_core_instance.srv_bst_01.public_ip} opc@${oci_core_instance.srv_k8s_01.create_vnic_details[0].private_ip}"
+  value       = local.ssh_to_master
 }
 
 output "ssh_workers_via_bastion" {
   description = "SSH ProxyJump connection commands for the Private Worker Nodes (srv-k8s-<região>-02...)"
   value = [
     for instance in oci_core_instance.srv_k8s_worker :
-    "ssh -J opc@${oci_core_instance.srv_bst_01.public_ip} opc@${instance.create_vnic_details[0].private_ip}"
+    "ssh -J opc@${local.ssh_entry_ip} opc@${instance.create_vnic_details[0].private_ip}"
   ]
 }
 
@@ -64,11 +70,11 @@ output "always_free_usage" {
 
 output "kubernetes_status_command" {
   description = "Acompanha a instalação do Kubernetes (leva ~10 min após o apply) e lista os nós"
-  value       = "ssh -J opc@${oci_core_instance.srv_bst_01.public_ip} opc@${local.master_ip} 'sudo tail -n 20 /var/log/k8s-bootstrap.log; kubectl get nodes -o wide'"
+  value       = "${local.ssh_to_master} 'sudo tail -n 20 /var/log/k8s-bootstrap.log; kubectl get nodes -o wide'"
 }
 
 output "kubectl_tunnel_command" {
   description = "Túnel para usar kubectl no seu computador (deixe aberto e use o kubeconfig copiado do master)"
   # kind e kubeadm publicam a API em <master_ip>:6443 (ex.: 10.10.2.11 em Ashburn, 10.20.2.11 em Madrid)
-  value = "ssh -N -L 6443:${local.master_ip}:6443 opc@${oci_core_instance.srv_bst_01.public_ip}"
+  value = "ssh -N -L 6443:${local.master_ip}:6443 opc@${local.ssh_entry_ip}"
 }

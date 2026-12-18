@@ -23,8 +23,11 @@ locals {
 locals {
   # IPs fixos derivados das sub-redes da network-stack: Bastion .5 na pública,
   # master .11 e workers .12 a .19 na privada (ex.: Ashburn 10.10.1.5 e 10.10.2.11).
+  # Nó único público (single_public_node): master .11 na pública (ex.: Madrid 10.20.1.11).
   bastion_ip = try(cidrhost(data.terraform_remote_state.network.outputs.public_subnet_cidr, 5), null)
-  master_ip  = try(cidrhost(data.terraform_remote_state.network.outputs.private_subnet_cidr, 11), null)
+  master_ip = try(cidrhost(var.single_public_node
+    ? data.terraform_remote_state.network.outputs.public_subnet_cidr
+  : data.terraform_remote_state.network.outputs.private_subnet_cidr, 11), null)
 
   bastion_name = "srv-bst-${local.region_code}-01"
   master_name  = "srv-k8s-${local.region_code}-01"

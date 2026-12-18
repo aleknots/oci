@@ -20,8 +20,11 @@ resource "oci_resource_scheduler_schedule" "start_instances_schedule" {
     ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
   }
 
-  resources {
-    id = oci_core_instance.srv_bst_01.id
+  dynamic "resources" {
+    for_each = oci_core_instance.srv_bst_01
+    content {
+      id = resources.value.id
+    }
   }
 
   resources {
@@ -54,8 +57,11 @@ resource "oci_resource_scheduler_schedule" "stop_instances_schedule" {
     ignore_changes = [defined_tags["Oracle-Tags.CreatedBy"], defined_tags["Oracle-Tags.CreatedOn"]]
   }
 
-  resources {
-    id = oci_core_instance.srv_bst_01.id
+  dynamic "resources" {
+    for_each = oci_core_instance.srv_bst_01
+    content {
+      id = resources.value.id
+    }
   }
 
   resources {

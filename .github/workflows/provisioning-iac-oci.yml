@@ -163,6 +163,9 @@ jobs:
       # depois de criado, voltar para 2 / 12 redimensiona a VM no lugar (ela reinicia).
       TF_VAR_master_ocpus: ${{ vars.MASTER_OCPUS || '2' }}
       TF_VAR_master_memory_in_gbs: ${{ vars.MASTER_MEMORY || '12' }}
+      # Nó único público (variable SINGLE_PUBLIC_NODE = true no environment): sem Bastion; o srv-k8s
+      # fica na sub-rede pública com IP público e faz o papel de Bastion (ex.: eu-madrid-3).
+      TF_VAR_single_public_node: ${{ vars.SINGLE_PUBLIC_NODE == 'true' }}
       # Bastion: E2.1.Micro (padrão). Em regiões sem ele (ex.: eu-madrid-3), variable BASTION_SHAPE =
       # VM.Standard.A1.Flex no environment da conta: 1 OCPU / 6 GB, que somam no limite A1 com o srv-k8s.
       TF_VAR_bastion_shape: ${{ vars.BASTION_SHAPE || 'VM.Standard.E2.1.Micro' }}
@@ -351,7 +354,10 @@ jobs:
           if grep -qx 'oci_core_instance.srv_k8s_01' <<< "$state"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Nó ARM ($ACCOUNT) já existe: nada a fazer. Remova o bloco schedule do workflow."
-          elif ! grep -qx 'oci_core_instance.srv_bst_01' <<< "$state"; then
+          elif [ "$TF_VAR_single_public_node" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Nó único público pendente: tentando criar o nó ARM."
+          elif ! grep -qE '^oci_core_instance\.srv_bst_01(\[0\])?$' <<< "$state"; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "::notice::A main-stack não está criada (sem Bastion no state): o agendamento só completa um ambiente já criado."
           else

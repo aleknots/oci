@@ -52,13 +52,14 @@ locals {
 
   # Bastion com shape Flex (ex.: A1.Flex onde não há E2.1.Micro) precisa de shape_config
   bastion_is_flex = endswith(var.bastion_shape, ".Flex")
-  bastion_is_a1   = var.bastion_shape == var.instance_shape
+  create_bastion  = !var.single_public_node
+  bastion_is_a1   = local.create_bastion && var.bastion_shape == var.instance_shape
 
   # Soma dos recursos ARM (Ampere A1) pedidos, para conferir o limite Always Free (inclui o Bastion se ele for A1)
   a1_instance_count = 1 + var.worker_count + (local.bastion_is_a1 ? 1 : 0)
   a1_total_ocpus    = var.master_ocpus + var.worker_count * var.worker_ocpus + (local.bastion_is_a1 ? var.bastion_ocpus : 0)
   a1_total_memory   = var.master_memory_in_gbs + var.worker_count * var.worker_memory_in_gbs + (local.bastion_is_a1 ? var.bastion_memory_in_gbs : 0)
-  total_boot_gbs    = (2 + var.worker_count) * tonumber(var.boot_volume_size_in_gbs)
+  total_boot_gbs    = (1 + var.worker_count + (local.create_bastion ? 1 : 0)) * tonumber(var.boot_volume_size_in_gbs)
 
   ssh_public_key = trimspace(file(var.ssh_public_key_path))
 
@@ -91,9 +92,16 @@ data "oci_core_images" "srv_k8s_image" {
 
 # ------------------------------------------------------------------------------
 # 1. BASTION HOST (srv-bst-<região>-01, sub-rede pública)
-#    Padrão: AMD x86_64 VM.Standard.E2.1.Micro. Sem ele na região: VM.Standard.A1.Flex (bastion_shape).
+#    Padrão: AMD x86_64 VM.Standard.E2.1.Micro. Sem ele na região: VM.Standard.A1.Flex (bastion_shape)
+#    ou nó único público (single_public_node = true), que dispensa o Bastion.
 # ------------------------------------------------------------------------------
+moved {
+  from = oci_core_instance.srv_bst_01
+  to   = oci_core_instance.srv_bst_01[0]
+}
+
 resource "oci_core_instance" "srv_bst_01" {
+  count               = local.create_bastion ? 1 : 0
   availability_domain = local.bastion_ad
   compartment_id      = var.compartment_ocid
   display_name        = local.bastion_name
@@ -140,7 +148,7 @@ resource "oci_core_instance" "srv_bst_01" {
     }
     precondition {
       condition     = length(local.bastion_ads) > 0
-      error_message = "O shape ${var.bastion_shape} do Bastion não existe em nenhum AD desta região (ex.: eu-madrid-3 não tem o E2.1.Micro). Crie a variable BASTION_SHAPE = VM.Standard.A1.Flex no environment da conta e use MASTER_OCPUS = 1 e MASTER_MEMORY = 6."
+      error_message = "O shape ${var.bastion_shape} do Bastion não existe em nenhum AD desta região (ex.: eu-madrid-3 não tem o E2.1.Micro). Crie a variable SINGLE_PUBLIC_NODE = true no environment da conta (uma VM só, que serve de Bastion)."
     }
     precondition {
       condition     = length(data.oci_core_images.srv_bst_image.images) > 0
@@ -168,8 +176,10 @@ resource "oci_core_instance" "srv_k8s_01" {
   }
 
   create_vnic_details {
-    subnet_id        = local.private_subnet_id
-    assign_public_ip = false # 100% privado
+    # Padrão: sub-rede privada, sem IP público (acesso pelo Bastion).
+    # single_public_node: sub-rede pública com IP público (SSH só de bastion_allowed_cidr).
+    subnet_id        = var.single_public_node ? local.public_subnet_id : local.private_subnet_id
+    assign_public_ip = var.single_public_node
     display_name     = "vnic-${local.master_name}"
     hostname_label   = local.master_name
     private_ip       = local.master_ip
@@ -213,6 +223,10 @@ resource "oci_core_instance" "srv_k8s_01" {
     precondition {
       condition     = !var.enforce_always_free || (local.a1_instance_count <= 2 && local.a1_total_ocpus <= 2 && local.a1_total_memory <= 12)
       error_message = "Acima do Always Free para Ampere A1 (máx. 2 instâncias, 2 OCPUs e 12 GB no total). Pedido: ${local.a1_instance_count} instâncias, ${local.a1_total_ocpus} OCPUs, ${local.a1_total_memory} GB. Reduza master/worker (com Bastion A1, use MASTER_OCPUS = 1 e MASTER_MEMORY = 6) ou defina enforce_always_free = false (o excedente será COBRADO)."
+    }
+    precondition {
+      condition     = !var.single_public_node || var.worker_count == 0
+      error_message = "single_public_node (nó único público) não usa workers em VMs: deixe worker_count = 0 (no modo kind os workers são containers dentro de ${local.master_name})."
     }
     precondition {
       condition     = var.cluster_mode == "kubeadm" || var.worker_count == 0

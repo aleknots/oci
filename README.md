@@ -110,13 +110,13 @@ Cada conta OCI tem a sua tenancy, o seu usuário `svc_terraform` e a sua API key
 
 Variables por conta (ex.: `MASTER_OCPUS`, `K8S_AD`, `BASTION_ALLOWED_CIDR`) também podem ir em **Environment variables**, valendo só para aquela conta; criadas na aba **Variables** do repositório, valem para as duas.
 
-**Madrid 3 não tem o shape gratuito do Bastion (`VM.Standard.E2.1.Micro`).** No environment `madrid`, crie estas **Environment variables**: o Bastion vira uma VM ARM de 1 OCPU / 6 GB e o nó do cluster fica com 1 OCPU / 6 GB, somando os 2 OCPUs / 12 GB do Always Free.
+**Madrid 3 não tem o shape gratuito do Bastion (`VM.Standard.E2.1.Micro`).** Lá o lab usa **uma VM só**: o `srv-k8s-mad-01` fica na sub-rede pública, com IP público (`10.20.1.11` na VCN), o A1 inteiro (2 OCPUs / 12 GB) e faz também o papel de Bastion. No environment `madrid`, crie esta **Environment variable** (e apague `BASTION_SHAPE`, `MASTER_OCPUS` e `MASTER_MEMORY` de lá, se existirem):
 
 | Environment variable (`madrid`) | Valor |
 | :--- | :--- |
-| `BASTION_SHAPE` | `VM.Standard.A1.Flex` |
-| `MASTER_OCPUS` | `1` |
-| `MASTER_MEMORY` | `6` |
+| `SINGLE_PUBLIC_NODE` | `true` |
+
+O SSH continua liberado só para `BASTION_ALLOWED_CIDR` (recomendado: o seu IP `/32`), e a API do Kubernetes (6443) não fica exposta: use o túnel SSH do output `kubectl_tunnel_command`.
 
 ## Pipeline
 
